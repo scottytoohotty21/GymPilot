@@ -110,6 +110,7 @@ const ACTIVE_WORKOUT_STORAGE_KEY = "gympilot-active-workout-v1";
 const defaultData = {
   appName: "GymPilot",
   routines: [],
+  cardioPresets: [],
   exercises: [],
   completedWorkouts: [],
   personalBests: [],
@@ -134,7 +135,8 @@ const defaultData = {
     {
       name: "Laurie",
       theme: "pink"
-    }
+    },
+    {name: "Profile 3", theme: "green"}
   ]
 }
 };
@@ -151,12 +153,16 @@ let plannedWorkouts = JSON.parse(
 
 let plannerCurrentMonth = new Date();
 let plannerSelectedDate = null;
+let openedRunPlanId = null;
 document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
   setupDashboardJumpButtons();
   setupExerciseLibrary();
   setupRoutineBuilder();
   setupWorkoutMode();
+  setupRunLogging();
+  setupGarminFitImport();
+  setupCardioPresets();
   setupSettings();
   setupPlanner();
 
@@ -229,6 +235,7 @@ function setupTabs() {
 }
 
 function showScreen(screenId) {
+  if (screenId === "pbs") renderCardioPbs();
   const tabButtons = document.querySelectorAll(".tab-button");
   const screens = document.querySelectorAll(".screen");
 
@@ -326,7 +333,17 @@ if (restoreBackupFile) {
 
   if (activeProfileSelect) {
     activeProfileSelect.addEventListener("change", () => {
+      if (window.gymGarminDraft) {
+        document.getElementById("runWorkoutForm").reset();
+        clearGarminDraft();
+      }
       gymPilotData.settings.activeProfile = activeProfileSelect.value;
+      openedRunPlanId = null;
+      setPreferredRunUnit();
+      showWorkoutPlanDetails();
+      renderCardioPresets();
+      renderCardioPbs();
+      renderPlanner();
       saveData();
       applyActiveTheme();
       renderDashboard();
@@ -370,7 +387,7 @@ function renderSettings() {
   }
 
   if (settingsSummary) {
-    settingsSummary.textContent = `Training as ${activeProfile}. Scott theme: ${themeLabel(scottProfile.theme)}. Laurie theme: ${themeLabel(laurieProfile.theme)}.`;
+    settingsSummary.textContent = `Training as ${activeProfile}. Theme: ${themeLabel(getActiveTheme())}.`;
   }
 }
 
@@ -394,7 +411,8 @@ function updateProfileTheme(profileName, theme) {
 function applyActiveTheme() {
   const theme = getActiveTheme();
 
-  document.body.classList.remove("theme-blue", "theme-pink");
+  document.body.classList.remove("theme-blue", "theme-pink", "theme-green");
+  document.body.classList.add("gym-light");
   document.body.classList.add(`theme-${theme}`);
 }
 
@@ -403,7 +421,8 @@ function getActiveProfile() {
 }
 
 function getActiveTheme() {
-  return getProfileByName(getActiveProfile()).theme || "blue";
+  const profile = getProfileByName(getActiveProfile());
+  return ["blue", "pink", "green"].includes(profile.theme) ? profile.theme : "blue";
 }
 
 function getProfileByName(profileName) {
@@ -432,6 +451,7 @@ function getMergedProfiles(savedProfiles) {
 }
 
 function themeLabel(theme) {
+  if (theme === "green") return "Sage Green";
   if (theme === "pink") {
     return "Soft Rose";
   }
@@ -451,11 +471,6 @@ function renderDashboard() {
 const lastWorkoutSummary = document.getElementById("lastWorkoutSummary");
 const latestPbSummary = document.getElementById("latestPbSummary");
 
-  const routineCountNumber = document.getElementById("routineCountNumber");
-  const exerciseCountNumber = document.getElementById("exerciseCountNumber");
-  const workoutCountNumber = document.getElementById("workoutCountNumber");
-  const pbCountNumber = document.getElementById("pbCountNumber");
-
   const workouts = gymPilotData.completedWorkouts || [];
   const personalBests = gymPilotData.personalBests || [];
   if (dashboardIntro) {
@@ -471,7 +486,9 @@ const latestPbSummary = document.getElementById("latestPbSummary");
         return total + exercise.sets.filter((set) => set.completed).length;
       }, 0);
 
-      lastWorkoutSummary.textContent = `${profileLabel(latestWorkout.profile)} • ${latestWorkout.routineName} • ${formatDate(latestWorkout.date)} • ${completedSets} completed sets`;
+      const detail = cardioDetails(latestWorkout)
+        ? formatRunDetails(latestWorkout) : completedSets + " completed sets";
+      lastWorkoutSummary.textContent = `${profileLabel(latestWorkout.profile)} • ${latestWorkout.routineName} • ${formatDate(latestWorkout.date)} • ${detail}`;
     }
   }
 
@@ -482,22 +499,6 @@ const latestPbSummary = document.getElementById("latestPbSummary");
       const latestPb = personalBests[0];
       latestPbSummary.textContent = `${profileLabel(latestPb.profile)} • ${latestPb.exerciseName} • ${latestPb.label}: ${latestPb.displayValue}`;
     }
-  }
-
-  if (routineCountNumber) {
-    routineCountNumber.textContent = gymPilotData.routines.length;
-  }
-
-  if (exerciseCountNumber) {
-    exerciseCountNumber.textContent = gymPilotData.exercises.length;
-  }
-
-  if (workoutCountNumber) {
-    workoutCountNumber.textContent = workouts.length;
-  }
-
-  if (pbCountNumber) {
-    pbCountNumber.textContent = personalBests.length;
   }
 }
 
@@ -1444,6 +1445,356 @@ function populateWorkoutRoutineSelect() {
   `;
 }
 
+const CARDIO_LABELS = Object.freeze({run: "Run", swim: "Swim", bike: "Bike"});
+
+function isCardioType(type) {
+  return type === "run" || type === "swim" || type === "bike";
+}
+
+function cardioDetails(workout) {
+  return isCardioType(workout.activityType) ? (workout.cardio || workout.run) : null;
+}
+
+function getCardioPresets(type) {
+  return (Array.isArray(gymPilotData.cardioPresets) ? gymPilotData.cardioPresets : [])
+    .filter(preset => preset && (preset.profile || "Scott") === getActiveProfile() &&
+      isCardioType(preset.activityType) && (!type || preset.activityType === type));
+}
+
+function saveCardioPresets(next, successMessage) {
+  const old = gymPilotData.cardioPresets;
+  gymPilotData.cardioPresets = next;
+  const status = document.getElementById("cardioPresetStatus");
+  try {
+    saveData();
+  } catch {
+    gymPilotData.cardioPresets = old;
+    status.textContent = "Could not save changes to presets on this device.";
+    return false;
+  }
+  status.textContent = successMessage;
+  renderCardioPresets();
+  return true;
+}
+
+function renderCardioPresets() {
+  const list = document.getElementById("cardioPresetList");
+  list.replaceChildren();
+  const presets = getCardioPresets();
+  if (!presets.length) {
+    list.textContent = "No cardio presets yet.";
+    return;
+  }
+  for (const preset of presets) {
+    const row = document.createElement("div");
+    row.className = "planner-day-entry";
+    const name = document.createElement("strong");
+    name.textContent = preset.name;
+    const summary = document.createElement("span");
+    summary.textContent = CARDIO_LABELS[preset.activityType] + (preset.target ? " • " + preset.target : "");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", "Remove preset " + preset.name);
+    remove.addEventListener("click", () => {
+      if (!confirm("Remove this preset? Activities already planned from it will stay in Planner.")) return;
+      saveCardioPresets(gymPilotData.cardioPresets.filter(item => item !== preset), "Preset removed.");
+    });
+    row.append(name, summary, remove);
+    list.append(row);
+  }
+}
+
+function setupCardioPresets() {
+  const form = document.getElementById("cardioPresetForm");
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const activityType = document.getElementById("cardioPresetType").value;
+    const name = document.getElementById("cardioPresetName").value.trim();
+    const target = document.getElementById("cardioPresetTarget").value.trim();
+    if (!name || !isCardioType(activityType)) {
+      document.getElementById("cardioPresetStatus").textContent = "Enter a preset name.";
+      return;
+    }
+    const all = Array.isArray(gymPilotData.cardioPresets) ? gymPilotData.cardioPresets : [];
+    const preset = {id: crypto.randomUUID(), profile: getActiveProfile(), activityType, name, target};
+    if (saveCardioPresets([...all, preset], "Preset saved.")) {
+      form.reset();
+      document.getElementById("cardioPresetType").value = activityType;
+    }
+  });
+  renderCardioPresets();
+}
+
+function showWorkoutPlanDetails() {
+  const box = document.getElementById("cardioPlannedDetails");
+  const date = document.getElementById("workoutDate").value;
+  const type = document.getElementById("workoutActivity").value;
+  const plan = plannedWorkouts.find(item => item.id === openedRunPlanId && item.activityType === type &&
+    item.date === date && (item.profile || "Scott") === getActiveProfile() && !isPlannerEntryComplete(item));
+  box.replaceChildren();
+  box.hidden = !plan || (!plan.name && !plan.target);
+  if (box.hidden) return;
+  if (plan.name) {
+    const name = document.createElement("strong");
+    name.textContent = plan.name;
+    box.append(name);
+  }
+  if (plan.target) {
+    const target = document.createElement("p");
+    target.textContent = "Planned target: " + plan.target;
+    box.append(target);
+  }
+}
+
+function unitPreferenceKey(type) {
+  return type === "bike" ? "bikeUnits" : "runUnits";
+}
+
+function setPreferredRunUnit() {
+  const select = document.getElementById("runDistanceUnit");
+  const type = document.getElementById("workoutActivity")?.value;
+  if (!select) return;
+  const isSwim = type === "swim";
+  for (const option of select.options) {
+    option.hidden = isSwim ? option.value !== "m" : option.value === "m";
+    option.disabled = option.hidden;
+  }
+  select.value = isSwim ? "m" :
+    gymPilotData.settings[unitPreferenceKey(type)]?.[getActiveProfile()] === "km" ? "km" : "mi";
+  select.disabled = isSwim;
+}
+
+function showWorkoutActivity() {
+  const type = document.getElementById("workoutActivity").value;
+  const isCardio = isCardioType(type);
+  document.getElementById("gymRoutineField").hidden = isCardio;
+  document.getElementById("gymWorkoutActions").hidden = isCardio;
+  document.getElementById("activeWorkoutCard").hidden = isCardio;
+  document.getElementById("runWorkoutCard").hidden = !isCardio;
+  document.getElementById("garminRunImport").hidden = type !== "run";
+  document.getElementById("swimLapsField").hidden = type !== "swim";
+  document.getElementById("swimLaps").disabled = type !== "swim";
+  if (isCardio) {
+    setPreferredRunUnit();
+    document.getElementById("saveCardioButton").textContent = "Save " + CARDIO_LABELS[type].toLowerCase();
+  }
+  showWorkoutPlanDetails();
+}
+
+function setupRunLogging() {
+  document.getElementById("workoutActivity").addEventListener("change", () => {
+    openedRunPlanId = null;
+    clearGarminDraft();
+    document.getElementById("runWorkoutForm").reset();
+    document.getElementById("runSaveFeedback").hidden = true;
+    showWorkoutActivity();
+  });
+  document.getElementById("viewRunHistory").addEventListener("click", openRunHistory);
+  document.getElementById("workoutDate").addEventListener("change", showWorkoutPlanDetails);
+  document.getElementById("runWorkoutForm").addEventListener("submit", saveRun);
+  setPreferredRunUnit();
+  showWorkoutActivity();
+}
+
+function openRunHistory() {
+  showScreen("history");
+  document.getElementById("showHistoryTab").click();
+}
+
+function clearGarminDraft() {
+  window.gymGarminDraft = null;
+  const node = document.getElementById("garminFitStatus");
+  if (node) node.hidden = true;
+}
+function hasGarminRun(key, profile) {
+  return gymPilotData.completedWorkouts.some(w =>
+    w.garminImportKey === key && (w.profile || "Scott") === profile);
+}
+function gymCardioMetrics(workout) {
+  const d = workout.cardio || {};
+  const factors = {m:1, km:1000, mi:1609.344};
+  if (!Object.hasOwn(factors, d.unit)) return null;
+  const exact = d.distanceMetres ?? Number(d.distance) * factors[d.unit];
+  const metres = Math.round(exact);
+  const seconds = Number.isSafeInteger(d.durationSeconds) ? d.durationSeconds : Math.round(Number(d.duration)*60);
+  if (!Number.isSafeInteger(metres) || metres <= 0 || !Number.isSafeInteger(seconds) || seconds <= 0) return null;
+  return {metres,seconds,workout};
+}
+function collectGymCardioPbs(workouts, profile, type) {
+  let longest = null;
+  const fastest = new Map();
+  for (const workout of workouts) {
+    if (workout.activityType !== type || (workout.profile || "Scott") !== profile) continue;
+    const row = gymCardioMetrics(workout);
+    if (!row) continue;
+    if (!longest || row.metres > longest.metres || (row.metres === longest.metres && row.seconds < longest.seconds)) longest = row;
+    if (!fastest.has(row.metres) || row.seconds < fastest.get(row.metres).seconds) fastest.set(row.metres,row);
+  }
+  return {longest, fastest:[...fastest.values()].sort((a,b)=>a.metres-b.metres)};
+}
+function gymPbDistance(row, type) {
+  const unit = type === "swim" ? "m" : row.workout.cardio.unit;
+  const factor = unit === "mi" ? 1609.344 : unit === "km" ? 1000 : 1;
+  return (row.metres/factor).toLocaleString("en-GB",{maximumFractionDigits:3})+" "+unit;
+}
+function renderCardioPbs() {
+  const list = document.getElementById("cardioPbList");
+  if (!list) return;
+  const profile = getActiveProfile();
+  document.getElementById("cardioPbProfile").textContent = profile + "’s records";
+  list.innerHTML = ["run","bike","swim"].map(type => {
+    const {longest,fastest} = collectGymCardioPbs(gymPilotData.completedWorkouts,profile,type);
+    const record = row => escapeHTML(gymPbDistance(row,type)+" • "+formatCardioDuration({durationSeconds:row.seconds}));
+    return '<div class="cardio-pb-sport"><h4>'+CARDIO_LABELS[type]+'</h4>'+
+      (!longest ? '<p>No sessions with distance yet.</p>' :
+      '<p><strong>Longest:</strong> '+record(longest)+'</p><details><summary>Fastest by distance</summary>'+
+      fastest.map(row=>'<p>'+record(row)+'</p>').join("")+'</details>')+'</div>';
+  }).join("");
+}
+function setupGarminFitImport() {
+  window.gymGarminDraft = null;
+  const button = document.getElementById("garminFitButton");
+  const input = document.getElementById("garminFitFile");
+  const status = document.getElementById("garminFitStatus");
+  const activity = document.getElementById("workoutActivity");
+  button.addEventListener("click",()=>{ if (activity.value === "run") input.click(); });
+  input.addEventListener("change",async()=>{
+    const file = input.files[0];
+    input.value = "";
+    if (!file || activity.value !== "run") return;
+    const profile = getActiveProfile();
+    status.hidden = false;
+    status.textContent = "Reading FIT file…";
+    button.disabled = true;
+    try {
+      const {readGarminRun} = await import("./garmin-run.mjs");
+      const data = await readGarminRun(file);
+      if (activity.value !== "run" || getActiveProfile() !== profile || !document.getElementById("workout").classList.contains("active")) return;
+      if (hasGarminRun(data.key,profile)) {
+        status.textContent = "That Garmin run is already in History.";
+        return;
+      }
+      const unit = document.getElementById("runDistanceUnit").value;
+      const distanceField = Number((data.metres / (unit === "mi" ? 1609.344 : 1000)).toFixed(5));
+      window.gymGarminDraft = {...data,profile,unit,distanceField};
+      document.getElementById("workoutDate").value = data.date;
+      document.getElementById("cardioHours").value = Math.floor(data.seconds / 3600);
+      document.getElementById("runDuration").value = Math.floor(data.seconds / 60) % 60;
+      document.getElementById("cardioSeconds").value = data.seconds % 60;
+      document.getElementById("runDistance").value = distanceField;
+      status.hidden = false;
+      status.textContent = "Garmin run loaded. Check the details, then tap Save run.";
+      showWorkoutPlanDetails();
+    } catch (e) {
+      status.textContent = e?.message && e.message.startsWith("GARMIN: ") ? e.message.slice(8) : "Couldn’t read this FIT file. Export one completed run from Garmin Connect and try again.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function saveRun(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const date = document.getElementById("workoutDate").value;
+  const durationParts = ["cardioHours", "runDuration", "cardioSeconds"].map(id => {
+    const field = document.getElementById(id);
+    return field.value === "" ? 0 : field.valueAsNumber;
+  });
+  const [hours, minutes, seconds] = durationParts;
+  const validTime = durationParts.every(value => Number.isSafeInteger(value) && value >= 0) &&
+    hours <= 999 && minutes < 60 && seconds < 60;
+  const durationSeconds = hours * 3600 + minutes * 60 + seconds;
+  const distanceField = document.getElementById("runDistance");
+  const distance = distanceField.value ? distanceField.valueAsNumber : null;
+  const type = document.getElementById("workoutActivity").value;
+  if (!isCardioType(type)) return;
+  const name = CARDIO_LABELS[type];
+  const lapsField = document.getElementById("swimLaps");
+  const laps = type === "swim" && lapsField.value !== "" ? lapsField.valueAsNumber : null;
+  const unit = type === "swim" ? "m" :
+    document.getElementById("runDistanceUnit").value === "km" ? "km" : "mi";
+  const unitKey = unitPreferenceKey(type);
+  const profile = getActiveProfile();
+  const status = document.getElementById("runSaveMessage");
+  document.getElementById("runSaveFeedback").hidden = false;
+  document.getElementById("viewRunHistory").hidden = true;
+  if (!date || !validTime || durationSeconds <= 0 ||
+      (distance !== null && (!Number.isFinite(distance) || distance <= 0)) ||
+      (laps !== null && (!Number.isSafeInteger(laps) || laps < 1 || laps > 99999))) {
+    status.textContent = "Enter a date and a duration above zero. Distance and laps are optional.";
+    return;
+  }
+  const plan = plannedWorkouts.find(item => item.id === openedRunPlanId && item.activityType === type &&
+    item.date === date && (item.profile || "Scott") === profile && !isPlannerEntryComplete(item));
+  const garmin = window.gymGarminDraft?.profile === profile && type === "run" ? window.gymGarminDraft : null;
+  if (garmin && hasGarminRun(garmin.key, profile)) {
+    status.textContent = "That Garmin run is already in History.";
+    return;
+  }
+  const run = {
+    ...(garmin ? {garminImportKey: garmin.key} : {}),
+    ...(plan ? {plannedWorkoutId: plan.id} : {}),
+    id: crypto.randomUUID(), activityType: type, routineId: null, routineName: plan?.name || name,
+    date, profile, exercises: [], completedAt: new Date().toISOString(),
+    cardio: {
+      duration: durationSeconds / 60, durationSeconds, distance, unit,
+      ...(garmin && garmin.distanceField === distance && garmin.unit === unit ? {distanceMetres: garmin.metres} : {}),
+      ...(laps !== null ? {laps} : {}),
+      notes: document.getElementById("runNotes").value.trim()
+    }
+  };
+  const oldUnits = gymPilotData.settings[unitKey];
+  if (type !== "swim") gymPilotData.settings[unitKey] = {...oldUnits, [profile]: unit};
+  gymPilotData.completedWorkouts.unshift(run);
+  try {
+    saveData();
+  } catch (error) {
+    gymPilotData.completedWorkouts.shift();
+    if (type !== "swim") gymPilotData.settings[unitKey] = oldUnits;
+    status.textContent = "Could not save this " + name.toLowerCase() + " on this device. Your entries are still in the form.";
+    return;
+  }
+  form.reset();
+  clearGarminDraft();
+  setPreferredRunUnit();
+  openedRunPlanId = null;
+  showWorkoutPlanDetails();
+  status.textContent = name + " saved: " + formatRunDetails(run) + ".";
+  document.getElementById("viewRunHistory").hidden = false;
+  renderDashboard();
+  renderHistory();
+  renderPlanner();
+}
+
+function formatCardioDuration(details) {
+  const total = Number.isSafeInteger(details.durationSeconds)
+    ? details.durationSeconds : Math.round(Number(details.duration) * 60);
+  if (!Number.isFinite(total) || total < 0) return "Time not recorded";
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours ? hours + " h" : "", minutes ? minutes + " min" : "",
+    seconds ? seconds + " sec" : ""].filter(Boolean).join(" ") || "0 sec";
+}
+
+function formatRunDetails(workout) {
+  const details = cardioDetails(workout);
+  const {distance, unit, laps} = details;
+  const parts = [];
+  if (distance != null) {
+    parts.push(distance + (unit === "m" ? " m" : unit === "km" ? " km" : distance === 1 ? " mile" : " miles"));
+  }
+  if (workout.activityType === "swim" && Number.isSafeInteger(laps) && laps > 0) {
+    parts.push(laps + (laps === 1 ? " lap" : " laps"));
+  }
+  parts.push(formatCardioDuration(details));
+  return parts.join(" • ");
+}
+
 function startWorkout() {
 
   // Protect an existing workout from being replaced
@@ -1470,6 +1821,8 @@ function startWorkout() {
     return;
   }
 
+  document.getElementById("workoutActivity").value = "gym";
+  showWorkoutActivity();
   activeWorkout = {
   id: crypto.randomUUID(),
   profile: getActiveProfile(),
@@ -2531,33 +2884,24 @@ function renderPlanner() {
     cell.appendChild(dayNumber);
 
     const workoutsForDay = plannedWorkouts.filter(
-      workout => workout.date === dateString
+      workout => workout.date === dateString && (workout.profile || "Scott") === getActiveProfile()
     );
 
 
 const completedWorkoutsForDay = (
   gymPilotData.completedWorkouts || []
-).filter(workout => workout.date === dateString);
+).filter(workout => workout.date === dateString && (workout.profile || "Scott") === getActiveProfile());
 
 const completedCount = completedWorkoutsForDay.length;
 
-const hasUnfinishedPlan = workoutsForDay.some(
-  plannedWorkout =>
-    !completedWorkoutsForDay.some(
-      completedWorkout =>
-        completedWorkout.plannedWorkoutId === plannedWorkout.id
-    )
-);
-
-
-
-    
-// Show a blue dot when a planned workout is still unfinished
-if (hasUnfinishedPlan && completedCount === 0) {
+const unfinished = workoutsForDay.filter(plan => !isPlannerEntryComplete(plan));
+if (unfinished.length) {
   const plannedBadge = document.createElement("span");
   plannedBadge.className = "planner-routine-badge";
-  plannedBadge.textContent = "Planned";
-  plannedBadge.title = "Workout planned";
+  plannedBadge.textContent = unfinished.length > 1
+    ? unfinished.length + " planned"
+    : isCardioType(unfinished[0].activityType) ? CARDIO_LABELS[unfinished[0].activityType] + " planned" : "Planned";
+  plannedBadge.title = plannedBadge.textContent;
   cell.appendChild(plannedBadge);
 }
 
@@ -2584,12 +2928,8 @@ completedBadge.textContent =
 // Keep the calendar accessible
 const descriptions = [];
 
-if (workoutsForDay.length > 0) {
-  descriptions.push(
-    `${workoutsForDay.length} planned workout${
-      workoutsForDay.length === 1 ? "" : "s"
-    }`
-  );
+if (unfinished.length > 0) {
+  descriptions.push(`${unfinished.length} planned activit${unfinished.length === 1 ? "y" : "ies"}`);
 }
 
 if (completedCount > 0) {
@@ -2645,6 +2985,91 @@ function populatePlannerRoutineSelect() {
   }
 }
 
+function plannerEntriesForDate(date) {
+  return plannedWorkouts.filter(item => item.date === date && (item.profile || "Scott") === getActiveProfile());
+}
+
+function plannerEntryLabel(entry) {
+  return isCardioType(entry.activityType)
+    ? (entry.name || CARDIO_LABELS[entry.activityType])
+    : (gymPilotData.routines.find(routine => routine.id === entry.routineId)?.name || "Gym");
+}
+
+function renderPlannerDayEntries() {
+  const list = document.getElementById("plannerDayEntries");
+  const entries = plannerEntriesForDate(plannerSelectedDate);
+  list.replaceChildren();
+  if (!entries.length) {
+    list.textContent = "No activities planned yet.";
+    return;
+  }
+
+  for (const entry of entries) {
+    const title = plannerEntryLabel(entry);
+    const complete = isPlannerEntryComplete(entry);
+    const row = document.createElement("div");
+    row.className = "planner-day-entry";
+    row.dataset.planId = entry.id;
+
+    const heading = document.createElement("strong");
+    heading.textContent = title;
+    const state = document.createElement("span");
+    const typeLabel = isCardioType(entry.activityType) && entry.name ? CARDIO_LABELS[entry.activityType] + " • " : "";
+    state.textContent = typeLabel + (complete ? "Completed" : "Planned");
+    const target = document.createElement("span");
+    target.textContent = entry.target ? "Target: " + entry.target : "";
+    const controls = document.createElement("div");
+    controls.className = "planner-day-entry-actions";
+    const log = document.createElement("button");
+    log.type = "button";
+    log.className = "primary-button";
+    log.textContent = complete ? "View History" : isCardioType(entry.activityType)
+      ? "Log " + CARDIO_LABELS[entry.activityType].toLowerCase() : "Start workout";
+    log.addEventListener("click", () => startPlannedWorkout(entry.id));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "secondary-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", "Remove " + title);
+    remove.addEventListener("click", () => removePlannerWorkout(entry.id));
+
+    controls.append(log, remove);
+    row.append(heading, state);
+    if (entry.target) row.append(target);
+    row.append(controls);
+    list.append(row);
+  }
+}
+
+function showPlannerDayStatus(text) {
+  const status = document.getElementById("plannerDayStatus");
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function isPlannerEntryComplete(plan) {
+  return gymPilotData.completedWorkouts.some(workout => workout.plannedWorkoutId === plan.id);
+}
+
+function updatePlannerActivity() {
+  const type = document.getElementById("plannerActivity").value;
+  const isCardio = isCardioType(type);
+  document.getElementById("plannerRoutineField").hidden = isCardio;
+  const note = document.getElementById("plannerRunNote");
+  note.hidden = !isCardio;
+  const fields = document.getElementById("plannerCardioFields");
+  fields.hidden = !isCardio;
+  document.getElementById("plannerCardioName").value = "";
+  document.getElementById("plannerCardioTarget").value = "";
+  const select = document.getElementById("plannerCardioPreset");
+  select.replaceChildren(new Option("No preset", ""));
+  if (isCardio) {
+    for (const preset of getCardioPresets(type)) {
+      select.add(new Option(preset.name, preset.id));
+    }
+  }
+}
+
 function openPlannerModal(dateString) {
   const modal = document.getElementById("plannerModal");
   const selectedDate = document.getElementById("plannerSelectedDate");
@@ -2660,37 +3085,40 @@ function openPlannerModal(dateString) {
 
   populatePlannerRoutineSelect();
 
-  const existingWorkout = plannedWorkouts.find(
-    workout => workout.date === dateString
-  );
-
-  select.value = existingWorkout ? existingWorkout.routineId : "";
-
-  const removeButton = document.getElementById("plannerRemoveButton");
-
-  if (removeButton) {
-    removeButton.classList.toggle("hidden", !existingWorkout);
-  }
-
-const startButton = document.getElementById("plannerStartButton");
-
-if (startButton) {
-  startButton.classList.toggle("hidden", !existingWorkout);
-}
-
-
+  document.getElementById("plannerActivity").value = "gym";
+  select.value = "";
+  updatePlannerActivity();
+  showPlannerDayStatus("");
+  renderPlannerDayEntries();
   modal.classList.remove("hidden");
 }
 
-function startPlannedWorkout() {
+function startPlannedWorkout(planId) {
   if (!plannerSelectedDate) return;
 
-  const plannedWorkout = plannedWorkouts.find(
-    workout => workout.date === plannerSelectedDate
-  );
+  const plannedWorkout = plannerEntriesForDate(plannerSelectedDate).find(entry => entry.id === planId);
 
   if (!plannedWorkout) {
     alert("No workout is planned for this date.");
+    return;
+  }
+
+  if (isPlannerEntryComplete(plannedWorkout)) {
+    closePlannerModal();
+    openRunHistory();
+    return;
+  }
+
+  if (isCardioType(plannedWorkout.activityType)) {
+    closePlannerModal();
+    openedRunPlanId = plannedWorkout.id;
+    clearGarminDraft();
+    document.getElementById("workoutDate").value = plannedWorkout.date;
+    document.getElementById("runWorkoutForm").reset();
+    document.getElementById("workoutActivity").value = plannedWorkout.activityType;
+    document.getElementById("runSaveFeedback").hidden = true;
+    showWorkoutActivity();
+    showScreen("workout");
     return;
   }
 
@@ -2753,65 +3181,70 @@ function savePlannerWorkout() {
     return;
   }
 
-  const routineId = select.value;
-
-  if (!routineId) {
+  const type = document.getElementById("plannerActivity").value;
+  const activityType = isCardioType(type) ? type : "gym";
+  const routineId = activityType === "gym" ? select.value : null;
+  if (activityType === "gym" && !routineId) {
+    showPlannerDayStatus("Choose a saved gym routine first.");
     return;
   }
-
-  const existingIndex = plannedWorkouts.findIndex(
-    workout => workout.date === plannerSelectedDate
-  );
-
   const plannedWorkout = {
     id: crypto.randomUUID(),
     date: plannerSelectedDate,
+    activityType,
     routineId,
+    ...(isCardioType(activityType) ? {
+      name: document.getElementById("plannerCardioName").value.trim(),
+      target: document.getElementById("plannerCardioTarget").value.trim()
+    } : {}),
     profile: getActiveProfile()
   };
-
-  if (existingIndex !== -1) {
-    plannedWorkouts[existingIndex] = plannedWorkout;
-  } else {
-    plannedWorkouts.push(plannedWorkout);
+  plannedWorkouts.push(plannedWorkout);
+  try {
+    savePlannedWorkouts();
+  } catch {
+    plannedWorkouts.pop();
+    showPlannerDayStatus("Could not save this activity on this device.");
+    return;
   }
-
-  savePlannedWorkouts();
-
+  const label = plannerEntryLabel(plannedWorkout);
+  document.getElementById("plannerActivity").value = "gym";
+  select.value = "";
+  updatePlannerActivity();
   renderPlanner();
-
-  closePlannerModal();
-
+  renderPlannerDayEntries();
+  showPlannerDayStatus(label + " added to the plan.");
   updateSaveStatus("Saved");
 }
 
-function removePlannerWorkout() {
-  if (!plannerSelectedDate) {
+function removePlannerWorkout(planId) {
+  const entry = plannerEntriesForDate(plannerSelectedDate).find(item => item.id === planId);
+  if (!entry) return;
+  const label = plannerEntryLabel(entry);
+  if (!confirm("Remove " + label + " from this day's plan? Completed history will not change.")) return;
+  const previous = plannedWorkouts;
+  plannedWorkouts = plannedWorkouts.filter(item => item !== entry);
+  try {
+    savePlannedWorkouts();
+  } catch {
+    plannedWorkouts = previous;
+    showPlannerDayStatus("Could not remove this activity on this device.");
     return;
   }
-
-  const confirmed = confirm(
-    "Remove the planned workout for " +
-    formatPlannerDate(plannerSelectedDate) +
-    "?\n\nYour saved routine will not be deleted."
-  );
-
-  if (!confirmed) {
-    return;
-  }
-
-  plannedWorkouts = plannedWorkouts.filter(
-    workout => workout.date !== plannerSelectedDate
-  );
-
-  savePlannedWorkouts();
   renderPlanner();
-  closePlannerModal();
+  renderPlannerDayEntries();
+  showPlannerDayStatus(label + " removed from the plan.");
   updateSaveStatus("Saved");
 }
-
 
 function setupPlanner() {
+  document.getElementById("plannerActivity").addEventListener("change", updatePlannerActivity);
+  document.getElementById("plannerCardioPreset").addEventListener("change", event => {
+    const type = document.getElementById("plannerActivity").value;
+    const preset = getCardioPresets(type).find(item => item.id === event.target.value);
+    document.getElementById("plannerCardioName").value = preset?.name || "";
+    document.getElementById("plannerCardioTarget").value = preset?.target || "";
+  });
     const plannerTab = document.getElementById("showPlannerTab");
 const historyTab = document.getElementById("showHistoryTab");
 const plannerPanel = document.getElementById("plannerPanel");
@@ -2819,8 +3252,6 @@ const historyPanel = document.getElementById("historyPanel");
   const previousButton = document.getElementById("plannerPreviousMonth");
   const nextButton = document.getElementById("plannerNextMonth");
   const saveButton = document.getElementById("plannerSaveButton");
-  const startButton = document.getElementById("plannerStartButton");
-  const removeButton = document.getElementById("plannerRemoveButton");
   const cancelButton = document.getElementById("plannerCancelButton");
   const closeButton = document.getElementById("plannerModalClose");
   const backdrop = document.getElementById("plannerModalBackdrop");
@@ -2872,18 +3303,10 @@ const historyPanel = document.getElementById("historyPanel");
     });
   }
 
-if (startButton) {
-  startButton.addEventListener("click", () => {
-    startPlannedWorkout();
-  });
-}
 
 
-  if (removeButton) {
-    removeButton.addEventListener("click", () => {
-      removePlannerWorkout();
-    });
-  }
+
+
 
 
   if (cancelButton) {
@@ -3029,10 +3452,12 @@ const completedSetRows = groupedSets.map((group) => {
         </div>
 
         <div class="history-item-count">
-          ${workout.exercises.length} exercises •
-          ${workout.exercises.reduce((total, exercise) =>
-            total + exercise.sets.filter(set => set.completed).length, 0
-          )} completed sets
+          ${cardioDetails(workout)
+            ? escapeHTML(formatRunDetails(workout))
+            : workout.exercises.length + " exercises • " +
+              workout.exercises.reduce((total, exercise) =>
+                total + exercise.sets.filter(set => set.completed).length, 0
+              ) + " completed sets"}
         </div>
       </div>
 
@@ -3043,7 +3468,9 @@ const completedSetRows = groupedSets.map((group) => {
     <div class="history-item-details">
 
       <div class="history-exercise-list">
-        ${exerciseRows}
+        ${cardioDetails(workout)
+          ? (cardioDetails(workout).notes ? `<p>${escapeHTML(cardioDetails(workout).notes)}</p>` : "")
+          : exerciseRows}
       </div>
 
       <div class="history-actions">
@@ -3207,6 +3634,7 @@ function getCurrentBestValue(exerciseId, type, profile, unit) {
 }
 
 function renderPersonalBests() {
+  renderCardioPbs();
   const pbSummary = document.getElementById("pbSummary");
   const latestPbCelebration = document.getElementById("latestPbCelebration");
   const pbList = document.getElementById("pbList");
@@ -3294,6 +3722,11 @@ function buildWorkoutSummary(workoutId) {
   lines.push(`${profileLabel(workout.profile)} completed ${workout.routineName}`);
   lines.push(`Date: ${formatDate(workout.date)}`);
   lines.push("");
+  if (cardioDetails(workout)) {
+    lines.push(formatRunDetails(workout));
+    if (cardioDetails(workout).notes) lines.push(cardioDetails(workout).notes);
+    return lines.join("\n");
+  }
 
   workout.exercises.forEach((exercise) => {
     lines.push(exercise.name);
@@ -3591,7 +4024,10 @@ function calculateStreak(workouts, profile = null) {
 
 // --- Monthly chart helper ---
 function renderMonthlyChart(workouts) {
-  const ctx = document.getElementById("monthlyChart").getContext("2d");
+  const canvas = document.getElementById("monthlyChart");
+  if (!canvas || typeof Chart !== "function") return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
 
   const monthlyCounts = {};
   workouts.forEach(w => {
@@ -3658,7 +4094,10 @@ function renderMonthlyChart(workouts) {
   });
 }
 function renderWeeklyChart(workouts) {
-  const ctx = document.getElementById("weeklyChart").getContext("2d");
+  const canvas = document.getElementById("weeklyChart");
+  if (!canvas || typeof Chart !== "function") return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
 
   const weeklyCounts = {};
   workouts.forEach(w => {
@@ -3881,22 +4320,6 @@ function escapeHTML(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
-}
-
-/* ---------------------------
-   GymPilot Offline Support
----------------------------- */
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js")
-      .then(() => {
-        console.log("GymPilot offline support registered.");
-      })
-      .catch((error) => {
-        console.error("GymPilot offline registration failed:", error);
-      });
-  });
 }
 
 /* ---------------------------

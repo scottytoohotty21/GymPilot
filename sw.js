@@ -1,11 +1,13 @@
 
-const CACHE_NAME = "gympilot-offline-v3";
+const CACHE_NAME = "gympilot-offline-v4";
 
 const APP_FILES = [
   "./",
   "./index.html",
   "./styles.css",
     "./app.js",
+  "./garmin-run.mjs",
+  "./fit-message-reader.mjs",
   "./manifest.json",
   "./gympilot-icon-180.png",
   "./gympilot-icon-192.png",

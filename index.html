@@ -77,28 +77,6 @@
       <p id="latestPbSummary">No PBs yet.</p>
     </div>
   </div>
-
-  <div class="stats-grid">
-    <div class="stat-card">
-      <span class="stat-number" id="routineCountNumber">0</span>
-      <span class="stat-label">Routines</span>
-    </div>
-
-    <div class="stat-card">
-      <span class="stat-number" id="exerciseCountNumber">0</span>
-      <span class="stat-label">Exercises</span>
-    </div>
-
-    <div class="stat-card">
-      <span class="stat-number" id="workoutCountNumber">0</span>
-      <span class="stat-label">Workouts</span>
-    </div>
-
-    <div class="stat-card">
-      <span class="stat-number" id="pbCountNumber">0</span>
-      <span class="stat-label">PBs</span>
-    </div>
-  </div>
 </section>
 
       <section class="screen" id="routines">
@@ -198,6 +176,22 @@
     </div>
 
     <div id="routineList" class="item-list"></div>
+  </div>
+  <div class="card">
+    <h3>Cardio presets</h3>
+    <p>Save a run, swim or ride that you plan often.</p>
+    <form id="cardioPresetForm" class="form-grid">
+      <label>Activity <select id="cardioPresetType">
+        <option value="run">Run</option>
+        <option value="swim">Swim</option>
+        <option value="bike">Bike</option>
+      </select></label>
+      <label>Preset name <input id="cardioPresetName" required maxlength="60" placeholder="Easy 5K"></label>
+      <label class="full-width">Target (optional) <input id="cardioPresetTarget" maxlength="120" placeholder="5 km at an easy pace"></label>
+      <div class="form-actions full-width"><button class="primary-button" type="submit">Save preset</button></div>
+    </form>
+    <p id="cardioPresetStatus" role="status"></p>
+    <div id="cardioPresetList" class="item-list" aria-label="Saved cardio presets"></div>
   </div>
 </section>
 
@@ -304,6 +298,16 @@
 
     <div class="form-grid">
       <label>
+        Activity
+        <select id="workoutActivity">
+          <option value="gym">Gym</option>
+          <option value="run">Run</option>
+          <option value="swim">Swim</option>
+          <option value="bike">Bike</option>
+        </select>
+      </label>
+
+      <label id="gymRoutineField">
         Choose routine
         <select id="workoutRoutineSelect">
           <option value="">Choose routine</option>
@@ -315,7 +319,7 @@
         <input id="workoutDate" type="date" />
       </label>
 
-      <div class="form-actions full-width">
+      <div class="form-actions full-width" id="gymWorkoutActions">
         <button type="button" class="primary-button" id="startWorkoutButton">
           Start workout
         </button>
@@ -327,7 +331,45 @@
     </div>
   </div>
 
-  
+  <div class="card" id="runWorkoutCard" hidden>
+    <div id="cardioPlannedDetails" class="cardio-planned-details" hidden></div>
+    <form id="runWorkoutForm" class="form-grid">
+      <div class="garmin-import full-width" id="garminRunImport" hidden>
+        <button type="button" class="secondary-button" id="garminFitButton">Import Garmin run</button>
+        <input type="file" id="garminFitFile" accept=".fit,application/octet-stream" hidden>
+        <p id="garminFitStatus" role="status" hidden></p>
+      </div>
+      <fieldset class="full-width cardio-duration">
+        <legend>Duration</legend>
+        <label>Hours <input id="cardioHours" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0" /></label>
+        <label>Minutes <input id="runDuration" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="0" /></label>
+        <label>Seconds <input id="cardioSeconds" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="0" /></label>
+      </fieldset>
+      <label>Distance (optional)
+        <input id="runDistance" type="number" inputmode="decimal" min="0.01" step="any" />
+      </label>
+      <label>Distance unit
+        <select id="runDistanceUnit">
+          <option value="mi">Miles</option>
+          <option value="km">Kilometres</option>
+          <option value="m" hidden>Metres</option>
+        </select>
+      </label>
+      <label id="swimLapsField" hidden>Laps (optional)
+        <input id="swimLaps" type="number" inputmode="numeric" min="1" max="99999" step="1" disabled />
+      </label>
+      <label class="full-width">Notes (optional)
+        <textarea id="runNotes" rows="2" maxlength="1000"></textarea>
+      </label>
+      <div id="runSaveFeedback" class="full-width" hidden>
+        <p id="runSaveMessage" role="status"></p>
+        <button type="button" class="secondary-button" id="viewRunHistory" hidden>View History</button>
+      </div>
+      <div class="form-actions full-width">
+        <button class="primary-button" type="submit" id="saveCardioButton">Save run</button>
+      </div>
+    </form>
+  </div>
 <div class="card" id="activeWorkoutCard">
 
   <div class="section-heading">
@@ -615,9 +657,9 @@
       <div class="section-heading">
 
         <div>
-          <h3>Plan a workout</h3>
+          <h3>Day plan</h3>
           <p id="plannerSelectedDate">
-            Choose a routine for this date.
+            Activities for this date.
           </p>
         </div>
 
@@ -632,7 +674,26 @@
       </div>
 
 
+      <div id="plannerDayEntries" aria-label="Activities for this date"></div>
+      <h4>Add an activity</h4>
+      <p id="plannerDayStatus" role="status" hidden></p>
       <div class="planner-routine-picker">
+        <label for="plannerActivity">Activity</label>
+        <select id="plannerActivity">
+          <option value="gym">Gym</option>
+          <option value="run">Run</option>
+          <option value="swim">Swim</option>
+          <option value="bike">Bike</option>
+        </select>
+      </div>
+      <p id="plannerRunNote" hidden>No saved routine needed.</p>
+      <div id="plannerCardioFields" class="form-grid" hidden>
+        <label>Cardio preset (optional) <select id="plannerCardioPreset"></select></label>
+        <label>Name (optional) <input id="plannerCardioName" maxlength="60" placeholder="Easy 5K"></label>
+        <label class="full-width">Target (optional) <input id="plannerCardioTarget" maxlength="120" placeholder="5 km or 30 min, easy pace"></label>
+      </div>
+
+      <div class="planner-routine-picker" id="plannerRoutineField">
 
         <label for="plannerRoutineSelect">
           Saved routine
@@ -654,16 +715,10 @@
           class="secondary-button"
           id="plannerCancelButton"
         >
-          Cancel
+          Done
         </button>
         
-<button
-  type="button"
-  class="secondary-button hidden"
-  id="plannerRemoveButton"
->
-  Remove workout
-</button>
+
 
 
         <button
@@ -671,16 +726,10 @@
           class="primary-button"
           id="plannerSaveButton"
         >
-          Add to planner
+          Add activity
         </button>
 
-<button
-  type="button"
-  class="primary-button hidden"
-  id="plannerStartButton"
->
-  Start workout
-</button>
+
 
 
       </div>
@@ -1036,6 +1085,14 @@
 
     <div id="pbList" class="item-list"></div>
   </div>
+  <div class="card">
+    <div class="section-heading"><div>
+      <h3>Cardio PBs</h3>
+      <p id="cardioPbProfile"></p>
+      <p>Longest session and fastest times at matching logged distances. Whole sessions only.</p>
+    </div></div>
+    <div id="cardioPbList" class="cardio-pb-list"></div>
+  </div>
 </section>
 <section class="screen" id="nutrition">
   <div class="card">
@@ -1298,6 +1355,7 @@
         <select id="activeProfileSelect">
           <option value="Scott">Scott</option>
           <option value="Laurie">Laurie</option>
+          <option value="Profile 3">Profile 3</option>
         </select>
       </label>
     </div>
@@ -1307,7 +1365,7 @@
     <div class="section-heading">
       <div>
         <h3>Theme colours</h3>
-        <p>Scott and Laurie can each have their own colour scheme.</p>
+        <p>Choose a colour scheme for each profile.</p>
       </div>
     </div>
 
@@ -1317,6 +1375,7 @@
         <select id="scottThemeSelect">
           <option value="blue">Blue</option>
           <option value="pink">Soft Rose</option>
+          <option value="green">Sage Green</option>
         </select>
       </label>
 
@@ -1325,10 +1384,12 @@
         Laurie theme
         <select id="laurieThemeSelect">
           <option value="pink">Soft Rose</option>
+          <option value="green">Sage Green</option>
           <option value="blue">Blue</option>
         </select>
       </label>
     </div>
+    <p>Profile 3 uses Sage Green.</p>
   </div>
 
   <!-- =========================
