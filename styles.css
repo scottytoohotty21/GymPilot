@@ -656,8 +656,8 @@
 
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   .pb-badge {
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     background: rgba(245, 158, 11, 0.16);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      color: #fde68a;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        border: 1px solid rgba(245, 158, 11, 0.35);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      color: #1e3a8a;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        border: 1px solid #1e3a8a;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           border-radius: 999px;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             padding: 6px 9px;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               font-size: 0.82rem;
@@ -2666,3 +2666,235 @@ body.theme-pink .planner-modal-card .planner-modal-close {
   align-self: auto;
 }
 
+
+#workout [hidden] { display: none !important; }
+
+#plannerModal [hidden] { display:none !important; }
+#runSaveFeedback { padding: 0.75rem; border: 1px solid currentColor; border-radius: 10px; }
+
+#plannerModal .planner-modal-card { max-height: 84vh; overflow-y: auto; }
+#plannerDayEntries { display: grid; gap: .6rem; margin: .75rem 0; }
+.planner-day-entry { display: grid; gap: .35rem; border: 1px solid currentColor; border-radius: .55rem; padding: .6rem; }
+.planner-day-entry-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+.cardio-planned-details { margin-bottom: .9rem; padding: .7rem; border: 1px solid currentColor; border-radius: .55rem; }
+.cardio-planned-details p { margin: .3rem 0 0; }
+
+.cardio-duration { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; min-width:0; border:0; padding:0; margin:0; }
+.cardio-duration legend { font-weight:700; margin-bottom:.35rem; padding:0; }
+.cardio-duration input { width:100%; min-width:0; }
+
+/* Keep History dates compact and contained on touch phones. */
+@media (max-width: 700px) {
+  html {
+    overflow-x: hidden;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  #historyPanel .history-date-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+  }
+
+  #historyPanel .history-date-controls > label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  #historyPanel .history-date-controls input[type="date"] {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    min-inline-size: 0;
+    box-sizing: border-box;
+    font-size: max(16px, 1rem);
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  #historyPanel .history-date-controls input[type="date"]::-webkit-date-and-time-value {
+    min-width: 0;
+    min-height: 1.25em;
+    text-align: left;
+  }
+
+  #workout input:not([type="checkbox"]):not([type="radio"]),
+  #workout select, #workout textarea,
+  #plannerModal input:not([type="checkbox"]):not([type="radio"]),
+  #plannerModal select, #plannerModal textarea {
+    font-size: max(16px, 1rem);
+  }
+}
+
+.garmin-import { margin: 0 0 1rem; }
+.garmin-import [hidden] { display: none !important; }
+#garminFitStatus { margin: .5rem 0 0; }
+.cardio-pb-list { display: grid; gap: .75rem; }
+.cardio-pb-sport { padding: .75rem; border: 1px solid var(--border); border-radius: 12px; min-width: 0; }
+.cardio-pb-sport h4 { margin: 0 0 .4rem; }
+.cardio-pb-sport p { margin: .35rem 0; overflow-wrap: anywhere; }
+.cardio-pb-sport summary { cursor: pointer; margin-top: .55rem; }
+/* Light profile palettes: keep the established blue and rose identities. */
+body.gym-light {
+  color-scheme: light;
+  --surface: #ffffff;
+  --text:#173450;
+  --muted:#40576b;
+  --bg-start:#eef6fd;
+  --bg-end:#e1effb;
+  --bg-glow-one:#f9fcff;
+  --bg-glow-two:#d9eafb;
+  --accent:#145ca8;
+  --accent-strong:#124b8a;
+  --accent-soft:#deedfc;
+  --accent-border:#9abfdf;
+  --border:#c5dbef;
+  --card-bg:var(--surface);
+  --button-text:#fff;
+  --shadow:0 8px 24px #16375412;
+  color:var(--text);
+  background-attachment:scroll;
+}
+body.gym-light.theme-pink {
+  --surface:#fffcff;
+  --text:#3a233c;
+  --muted:#624260;
+  --bg-start:#f9f0f7;
+  --bg-end:#f3e6f1;
+  --bg-glow-one:#fffaff;
+  --bg-glow-two:#f4dff0;
+  --accent:#7d3669;
+  --accent-strong:#682651;
+  --accent-soft:#f4dff0;
+  --accent-border:#c38bb1;
+  --border:#e6cedf;
+}
+body.gym-light.theme-green {
+  --surface:#fffdf6;
+  --text:#24392c;
+  --muted:#465a4a;
+  --bg-start:#f1f5eb;
+  --bg-end:#e5eddf;
+  --bg-glow-one:#fcfdf6;
+  --bg-glow-two:#e0ecd9;
+  --accent:#276140;
+  --accent-strong:#204f36;
+  --accent-soft:#e0ecd9;
+  --accent-border:#8bad95;
+  --border:#c9d9c4;
+}
+body.gym-light :is(.card, .tab-bar, .planner-history-tabs, .planner-modal-card,
+  .workout-celebration-card, .dashboard-highlight-card, .stat-card, .exercise-item,
+  .routine-draft-item, .routine-item, .workout-exercise-card, .pb-item, .feature-roadmap-card,
+  .settings-profile-card, .workout-rest-timer, .floating-rest-timer, .backup-restore-card),
+body.gym-light #historyPanel .history-card {
+  color:var(--text); background:var(--surface); border-color:var(--border); box-shadow:var(--shadow);
+}
+body.gym-light :is(.tab-button, .planner-history-tab) {color:var(--muted);}
+body.gym-light :is(.tab-button.active,.planner-history-tab.active,.tab-button:hover,.planner-history-tab:hover) {
+  color:var(--accent); background:var(--accent-soft); box-shadow:none;
+}
+body.gym-light .status-pill,
+body.gym-light :is(.summary-strip, .active-workout-notice, .pb-celebration, .cardio-planned-details, #runSaveFeedback, .workout-set-row) {
+  color:var(--text); background:var(--accent-soft); border-color:var(--border);
+}
+body.gym-light .primary-button,
+body.gym-light .planner-modal-card .primary-button {
+  background:var(--accent);color:var(--button-text);
+}
+body.gym-light :is(.primary-button,.planner-modal-card .primary-button):hover {background:var(--accent-strong);}
+body.gym-light :is(.secondary-button, .small-button) {
+  background:var(--surface);color:var(--accent);border-color:var(--accent-border);
+}
+body.gym-light :is(.secondary-button, .small-button):not(:disabled):hover {
+  background:var(--accent-soft);color:var(--accent-strong);
+}
+body.gym-light :is(#workout, #routines, #library, #settings, #nutrition, #progress, #plannerModal)
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),select,textarea) {
+  color:var(--text);background:var(--bg-start);border-color:var(--accent-border);
+}
+body.gym-light :is(.workout-exercise-card h4,.workout-set-row label,.workout-exercise-card .routine-exercise-detail,
+  .workout-rest-timer h3,.rest-timer-display,#floatingRestTimerDisplay,.planner-modal-card label,
+  .planner-modal-card h3,.cardio-pb-sport h4,.planner-heading h3,.planner-month-controls strong) { color:var(--text); }
+body.gym-light :is(.planner-day,.history-stats .data-preview-item,.cardio-pb-sport) {
+  border-color:var(--border);
+}
+body.gym-light .planner-day:not(.planner-day-empty) { background:var(--surface); }
+body.gym-light .planner-day.planner-today {background:var(--accent-soft);border-color:var(--accent);}
+body.gym-light .planner-day:not(.planner-day-empty):hover {border-color:var(--accent);}
+body.gym-light :is(.planner-day-number,.planner-weekdays div,#historyPanel .history-card h3,#historyPanel .history-card h4) {color:var(--text);}
+body.gym-light :is(.stat-number,.history-stats .data-preview-item span,.planner-routine-badge) {color:var(--accent);}
+body.gym-light #historyPanel .history-card #historySummary {background:var(--accent-soft);color:var(--text);border-color:var(--border);}
+body.gym-light .planner-routine-picker select option { background:var(--surface); color:var(--text); }
+body.gym-light :is(button,input,select,textarea,summary):focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+/* Bring back the original blue and pink canvas, without darkening cards or fields. */
+body.gym-light.theme-blue {
+  --canvas-start:#0284c7;
+  --canvas-end:#0ea5e9;
+  --canvas-glow-one:rgba(186, 230, 253, .42);
+  --canvas-glow-two:rgba(7, 89, 133, .35);
+  --canvas-ink:#041a2a;
+  --bold-action:#38bdf8;
+  --bold-action-hover:#64cdfb;
+  --bold-action-ink:#082f49;
+}
+body.gym-light.theme-pink {
+  --canvas-start:#db2777;
+  --canvas-end:#f472b6;
+  --canvas-glow-one:rgba(252, 231, 243, .46);
+  --canvas-glow-two:rgba(131, 24, 67, .38);
+  --canvas-ink:#280419;
+  --bold-action:#f9a8d4;
+  --bold-action-hover:#fbc7e5;
+  --bold-action-ink:#500724;
+}
+body.gym-light:is(.theme-blue,.theme-pink) {
+  background:
+    radial-gradient(circle at top left, var(--canvas-glow-one), transparent 38%),
+    radial-gradient(circle at bottom right, var(--canvas-glow-two), transparent 36%),
+    linear-gradient(160deg,var(--canvas-start),var(--canvas-end));
+}
+body.gym-light:is(.theme-blue,.theme-pink) .app-header :is(h1,p) { color:var(--canvas-ink); }
+body.gym-light:is(.theme-blue,.theme-pink) .primary-button {
+  background:var(--bold-action);
+  color:var(--bold-action-ink);
+}
+body.gym-light:is(.theme-blue,.theme-pink) .primary-button:hover { background:var(--bold-action-hover); }
+/* Soften the navigation surfaces while retaining the active profile pill. */
+body.gym-light {
+  --nav-track:#edf4fb;
+  --nav-idle:#deebf7;
+  --nav-line:#bdcfe2;
+}
+body.gym-light.theme-pink {
+  --nav-track:#f8edf5;
+  --nav-idle:#f1dfed;
+  --nav-line:#d7bbcf;
+}
+body.gym-light.theme-green {
+  --nav-track:#eff4eb;
+  --nav-idle:#e2ecdc;
+  --nav-line:#bfd0b8;
+}
+body.gym-light :is(.tab-bar, .planner-history-tabs) {
+  background:var(--nav-track);
+  border-color:var(--nav-line);
+}
+body.gym-light :is(.tab-button, .planner-history-tab):not(.active) {
+  color:var(--text);
+  background:var(--nav-idle);
+  box-shadow:inset 0 0 0 1px var(--nav-line);
+}
+body.gym-light :is(.tab-button, .planner-history-tab).active {
+  color:var(--bold-action-ink, #fff);
+  background:var(--bold-action, var(--accent));
+  font-weight:800;
+}
+body.gym-light :is(.tab-button, .planner-history-tab):not(.active):hover {
+  background:var(--accent-soft);
+  box-shadow:inset 0 0 0 1px var(--accent-border);
+}
