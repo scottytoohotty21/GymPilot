@@ -1083,6 +1083,15 @@
       </div>
     </div>
 
+    <div class="pb-search">
+      <label for="pbExerciseSearch">Search exercise</label>
+      <div class="pb-search-row">
+        <input type="search" id="pbExerciseSearch" placeholder="e.g. Bench press" enterkeyhint="search" aria-controls="pbList" />
+        <button type="button" class="secondary-button" id="clearPbSearch" aria-controls="pbList" hidden>Clear</button>
+      </div>
+      <p id="pbSearchStatus" class="pb-search-status" role="status" aria-atomic="true"></p>
+    </div>
+
     <div id="pbList" class="item-list"></div>
   </div>
   <div class="card">
@@ -1096,60 +1105,79 @@
 </section>
 <section class="screen" id="nutrition">
   <div class="card">
-    <div class="section-heading">
-      <div>
-        <h2>Nutrition</h2>
-        <p>Plan meals, save foods, and track calories and macros.</p>
+    <div class="gp-nut-heading">
+      <div><h2 id="nutritionDayHeading">Nutrition · Today</h2><p id="nutritionTodayDate" class="gp-nut-date"></p></div>
+      <button type="button" id="nutritionTargetButton" class="secondary-button" aria-expanded="false" aria-controls="nutritionTargetForm">Edit targets</button>
+    </div>
+    <form id="nutritionTargetForm" class="gp-nut-editor" hidden>
+      <h3>Daily targets</h3>
+      <p>Leave a target blank to see your total without a goal.</p>
+      <div class="gp-nut-fields" id="nutritionTargetFields"></div>
+      <div class="form-actions">
+        <button type="submit" class="primary-button">Save targets</button>
+        <button type="button" class="secondary-button" data-nut-cancel>Cancel</button>
+      </div>
+      <p id="nutritionTargetMessage" class="gp-nut-status" role="status"></p>
+    </form>
+    <div class="gp-nut-date-nav" role="group" aria-label="Nutrition diary day">
+      <button id="nutritionDate" class="secondary-button gp-nut-date-launch" type="button" aria-haspopup="dialog">Choose date</button>
+      <div class="gp-nut-date-buttons">
+        <button id="nutritionPrevious" type="button" class="secondary-button">Previous day</button>
+        <button id="nutritionNext" type="button" class="secondary-button">Next day</button>
+        <button id="nutritionBackToday" type="button" class="secondary-button">Today</button>
       </div>
     </div>
-
-    <div class="feature-roadmap-grid">
-      <div class="feature-roadmap-card">
-        <h3>Food Library</h3>
-        <p>Save foods you use often, including calories, protein, carbs, fat, fibre, sugar and salt.</p>
+    <dialog id="nutritionDateDialog" class="gp-nut-date-dialog" aria-labelledby="nutritionDateTitle" aria-describedby="nutritionDateHelp">
+      <h3 id="nutritionDateTitle">Choose diary date</h3>
+      <p id="nutritionDateHelp">Swipe up or down on a column, then tap Done.</p>
+      <div class="gp-nut-wheel-grid" id="nutritionDateWheels"></div>
+      <div class="form-actions">
+        <button id="nutritionDateCancel" type="button" class="secondary-button">Cancel</button>
+        <button id="nutritionDateDone" type="button" class="primary-button">Done</button>
       </div>
-
-      <div class="feature-roadmap-card">
-        <h3>Meal Builder</h3>
-        <p>Create saved meals from your food library so breakfast, lunch, dinner and snacks are quick to log.</p>
-      </div>
-
-      <div class="feature-roadmap-card">
-        <h3>Daily Log</h3>
-        <p>Add foods or meals to a date and see daily totals for calories and macros.</p>
-      </div>
-
-      <div class="feature-roadmap-card">
-        <h3>Food Lookup</h3>
-        <p>Later, we can add lookup support for branded foods and supermarket items, then save them locally.</p>
-      </div>
-    </div>
+    </dialog>
+    <p class="gp-nut-date-note" id="nutritionDayNote"></p>
+    <div class="gp-nut-goal" id="nutritionCalories"></div>
+    <div class="gp-nut-macros" id="nutritionMacros"></div>
   </div>
-
   <div class="card">
-    <h3>Planned nutrition data</h3>
-
-    <div class="data-preview-list">
-      <div class="data-preview-item">
-        <strong>Calories</strong>
-        <span>Daily energy intake</span>
+    <h3>Meals</h3>
+    <p class="gp-nut-status" id="nutritionStatus" tabindex="-1" role="status"></p>
+    <form id="nutritionMealForm" class="gp-nut-editor" hidden>
+      <h3 id="nutritionMealTitle"></h3>
+      <details class="gp-nut-food-picker" id="nutritionFoodPicker">
+        <summary>My foods</summary>
+        <label>Search saved foods<input id="nutritionFoodSearch" type="search" maxlength="80" autocomplete="off"></label>
+        <p id="nutritionFoodHeading" role="status" class="gp-nut-food-hint"></p>
+        <div id="nutritionFoodChoices" class="gp-nut-food-choices"></div>
+      </details>
+      <label>Food name (optional)<input name="label" type="text" maxlength="80" placeholder="e.g. Blueberry yoghurt"></label>
+      <div class="gp-nut-serving">
+        <label>Serving size (optional)<input name="servingSize" type="number" inputmode="decimal" min="0.001" max="100000" step="any" placeholder="e.g. 150"></label>
+        <label>Unit<select name="servingUnit">
+          <option value="g">Grams (g)</option>
+          <option value="kg">Kilograms (kg)</option>
+          <option value="oz">Ounces (oz)</option>
+          <option value="lb">Pounds (lb)</option>
+          <option value="ml">Millilitres (ml)</option>
+          <option value="L">Litres (L)</option>
+          <option value="item">Items</option>
+        </select></label>
+        <label>Servings eaten<input name="servings" type="number" inputmode="decimal" min="0.001" max="1000" step="any" value="1" required></label>
       </div>
-
-      <div class="data-preview-item">
-        <strong>Protein</strong>
-        <span>Useful for muscle gain and recovery</span>
+      <p class="gp-nut-caption">Enter calories and macros for one serving. Use 0.5 for half a serving.</p>
+      <div class="gp-nut-fields" id="nutritionMealFields"></div>
+      <output id="nutritionMealTotal" class="gp-nut-preview"></output>
+      <label class="gp-nut-food-save"><input type="checkbox" name="saveFood" aria-describedby="nutritionFoodHint">Save food</label>
+      <p class="gp-nut-food-hint" id="nutritionFoodHint">Keep the name, serving size and nutrition for one serving in My foods.</p>
+      <div class="form-actions">
+        <button type="submit" class="primary-button" id="nutritionSaveMeal">Save meal</button>
+        <button type="button" class="secondary-button" data-nut-cancel>Cancel</button>
+        <button type="button" class="secondary-button" id="nutritionRemoveMeal" hidden>Delete entry</button>
       </div>
-
-      <div class="data-preview-item">
-        <strong>Carbs</strong>
-        <span>Training fuel and daily energy</span>
-      </div>
-
-      <div class="data-preview-item">
-        <strong>Fat</strong>
-        <span>Essential fats and calorie balance</span>
-      </div>
-    </div>
+      <p id="nutritionMealMessage" class="gp-nut-status" role="status"></p>
+    </form>
+    <div class="gp-nut-meals" id="nutritionMeals"></div>
   </div>
 </section>
 

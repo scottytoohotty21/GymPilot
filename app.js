@@ -162,6 +162,8 @@ document.addEventListener("DOMContentLoaded", () => {
   setupWorkoutMode();
   setupRunLogging();
   setupGarminFitImport();
+  setupPbExerciseSearch();
+  setupNutritionToday();
   setupCardioPresets();
   setupSettings();
   setupPlanner();
@@ -236,6 +238,11 @@ function setupTabs() {
 
 function showScreen(screenId) {
   if (screenId === "pbs") renderCardioPbs();
+  if (screenId === "nutrition") {
+    closeNutritionEditor();
+    nutritionEl("nutritionStatus").textContent = "";
+    renderNutritionToday();
+  }
   const tabButtons = document.querySelectorAll(".tab-button");
   const screens = document.querySelectorAll(".screen");
 
@@ -3633,6 +3640,37 @@ function getCurrentBestValue(exerciseId, type, profile, unit) {
   return Number(matchingBest.value);
 }
 
+function setupPbExerciseSearch() {
+  const search = document.getElementById("pbExerciseSearch");
+  const clear = document.getElementById("clearPbSearch");
+  search.addEventListener("input", filterGymPbList);
+  clear.addEventListener("click", () => {
+    search.value = "";
+    search.focus();
+    filterGymPbList();
+  });
+}
+
+function filterGymPbList() {
+  const search = document.getElementById("pbExerciseSearch");
+  const status = document.getElementById("pbSearchStatus");
+  const clear = document.getElementById("clearPbSearch");
+  const terms = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const records = document.querySelectorAll("#pbList .pb-item");
+  let matches = 0;
+  for (const record of records) {
+    const exercise = record.querySelector("h4").textContent.toLowerCase();
+    record.hidden = !terms.every(term => exercise.includes(term));
+    if (!record.hidden) matches++;
+  }
+  clear.hidden = !search.value;
+  status.textContent = !terms.length || !records.length
+    ? ""
+    : matches === 0
+      ? "No gym PBs match that exercise."
+      : matches + (matches === 1 ? " matching PB" : " matching PBs");
+}
+
 function renderPersonalBests() {
   renderCardioPbs();
   const pbSummary = document.getElementById("pbSummary");
@@ -3660,6 +3698,7 @@ function renderPersonalBests() {
         No personal bests logged yet.
       </div>
     `;
+    filterGymPbList();
     return;
   }
 
@@ -3694,6 +3733,7 @@ function renderPersonalBests() {
       </article>
     `;
   }).join("");
+  filterGymPbList();
 }
 
 /* ---------------------------
@@ -4335,5 +4375,517 @@ if ("serviceWorker" in navigator) {
       .catch((error) => {
         console.error("GymPilot offline registration failed:", error);
       });
+  });
+}
+
+/* Nutrition Today: local meals and optional targets, scoped to the active profile. */
+const nutritionMetrics = [
+  ["calories", "Calories", "kcal", "1", "100000"],
+  ["protein", "Protein", "g", ".1", "10000"],
+  ["carbs", "Carbs", "g", ".1", "10000"],
+  ["fat", "Fat", "g", ".1", "10000"]
+];
+const nutritionServingUnits = new Set(["g", "kg", "oz", "lb", "ml", "L", "item"]);
+const nutritionPortionNumber = new Intl.NumberFormat("en-GB", {maximumFractionDigits: 3});
+const nutritionMealNames = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+const nutritionNumber = new Intl.NumberFormat("en-GB", {maximumFractionDigits: 1});
+const nutritionEl = id => document.getElementById(id);
+let nutritionDraft = null;
+let nutritionPickedFoodId = null;
+let nutritionSelectedDate = null;
+const nutritionMinDate = "1900-01-01";
+const nutritionMaxDate = "9999-12-31";
+const nutritionDateLabel = new Intl.DateTimeFormat("en-GB", {weekday:"short", day:"numeric", month:"short", year:"numeric"});
+
+function parseNutritionDate(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date, 12);
+}
+
+function getNutritionSelectedDay() {
+  return nutritionSelectedDate || getNutritionDay();
+}
+
+function setNutritionDay(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < nutritionMinDate || day > nutritionMaxDate) {
+    return;
+  }
+  closeNutritionEditor();
+  nutritionSelectedDate = day === getNutritionDay() ? null : day;
+  nutritionEl("nutritionStatus").textContent = "";
+  renderNutritionToday();
+}
+
+function moveNutritionDay(offset) {
+  const date = parseNutritionDate(getNutritionSelectedDay());
+  date.setDate(date.getDate() + offset);
+  setNutritionDay(getPlannerDateString(date.getFullYear(), date.getMonth(), date.getDate()));
+}
+
+function getNutritionDay() {
+  const now = new Date();
+  return getPlannerDateString(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+function nutritionDaysInMonth(year, month) {
+  return new Date(year, month, 0, 12).getDate();
+}
+
+function setupNutritionDateWheel() {
+  const dialog = nutritionEl("nutritionDateDialog");
+  const wheels = nutritionEl("nutritionDateWheels");
+  const trigger = nutritionEl("nutritionDate");
+  const rowHeight = 44;
+  const monthNames = new Intl.DateTimeFormat("en-GB", {month:"long"});
+  const columns = {};
+  let draft = null;
+  const keys = ["day", "month", "year"];
+  const range = (from, to) => Array.from({length:to - from + 1}, (_, i) => from + i);
+
+  function readColumn(key) {
+    const {list, values} = columns[key];
+    const index = Math.min(values.length - 1, Math.max(0, Math.round(list.scrollTop / rowHeight)));
+    return values[index];
+  }
+
+  function updateColumns() {
+    const lastDay = nutritionDaysInMonth(draft.year, draft.month);
+    draft.day = Math.min(draft.day, lastDay);
+    for (const key of keys) {
+      const {list, values, options} = columns[key];
+      const index = values.indexOf(draft[key]);
+      for (let i = 0; i < options.length; i++) {
+        options[i].setAttribute("aria-selected", String(i === index));
+        if (key === "day") options[i].setAttribute("aria-disabled", String(values[i] > lastDay));
+      }
+      list.setAttribute("aria-activedescendant", options[index].id);
+      const top = index * rowHeight;
+      if (Math.abs(list.scrollTop - top) > 1 && readColumn(key) !== draft[key]) list.scrollTop = top;
+    }
+  }
+
+  function selectValue(key, value) {
+    if (!draft) return;
+    draft[key] = value;
+    const {list, values} = columns[key];
+    list.scrollTop = values.indexOf(value) * rowHeight;
+    updateColumns();
+  }
+
+  function buildColumn(key, values, format) {
+    const col = document.createElement("div");
+    col.className = "gp-nut-wheel-column";
+    const label = document.createElement("span");
+    label.className = "gp-nut-wheel-heading";
+    label.id = "nutrition-wheel-" + key;
+    label.textContent = key[0].toUpperCase() + key.slice(1);
+    const band = document.createElement("div");
+    band.className = "gp-nut-wheel-band";
+    band.setAttribute("aria-hidden", "true");
+    const list = document.createElement("div");
+    list.className = "gp-nut-wheel";
+    list.tabIndex = 0;
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-labelledby", label.id);
+    const options = values.map(value => {
+      const option = document.createElement("div");
+      option.id = label.id + "-" + value;
+      option.setAttribute("role", "option");
+      option.textContent = format(value);
+      option.addEventListener("click", () => {
+        if (option.getAttribute("aria-disabled") !== "true") selectValue(key, value);
+      });
+      list.append(option);
+      return option;
+    });
+    const state = columns[key] = {list, options, values, timer:null};
+    list.addEventListener("scroll", () => {
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => {
+        if (!draft || columns[key] !== state) return;
+        const picked = readColumn(key);
+        if (picked === draft[key]) return;
+        // Read the other wheels too, so settling one cannot interrupt the others.
+        for (const field of keys) draft[field] = readColumn(field);
+        updateColumns();
+      }, 120);
+    }, {passive:true});
+    list.addEventListener("keydown", event => {
+      const index = values.indexOf(draft[key]);
+      const last = key === "day" ? nutritionDaysInMonth(draft.year, draft.month) - 1 : values.length - 1;
+      const next = {ArrowUp:index - 1, ArrowDown:index + 1, PageUp:index - 5, PageDown:index + 5, Home:0, End:last}[event.key];
+      if (next == null) return;
+      event.preventDefault();
+      selectValue(key, values[Math.max(0, Math.min(last, next))]);
+    });
+    col.append(label, band, list);
+    wheels.append(col);
+  }
+
+  trigger.addEventListener("click", () => {
+    if (dialog.open) return;
+    const [year, month, day] = getNutritionSelectedDay().split("-").map(Number);
+    draft = {year, month, day};
+    wheels.replaceChildren();
+    buildColumn("day", range(1,31), String);
+    buildColumn("month", range(1,12), value => monthNames.format(new Date(2024, value - 1, 1, 12)));
+    buildColumn("year", range(Math.max(1900, Math.min(1970, year - 50)), Math.min(9999, Math.max(2100, year + 50))), String);
+    dialog.showModal();
+    updateColumns();
+    columns.day.list.focus({preventScroll:true});
+  });
+  nutritionEl("nutritionDateCancel").addEventListener("click", () => dialog.close());
+  nutritionEl("nutritionDateDone").addEventListener("click", () => {
+    const year = readColumn("year"), month = readColumn("month");
+    const day = Math.min(readColumn("day"), nutritionDaysInMonth(year, month));
+    dialog.close();
+    setNutritionDay(getPlannerDateString(year, month - 1, day));
+  });
+  dialog.addEventListener("close", () => {
+    for (const key of keys) clearTimeout(columns[key]?.timer);
+    draft = null;
+    trigger.focus();
+  });
+}
+
+function nutritionEntries() {
+  return Array.isArray(gymPilotData.nutrition.dailyLogs) ? gymPilotData.nutrition.dailyLogs : [];
+}
+
+function nutritionDayEntries(day) {
+  return nutritionEntries().filter(entry => entry?.kind === "quickMeal" &&
+    entry.profile === getActiveProfile() && entry.date === day);
+}
+
+function nutritionFoods() {
+  return Array.isArray(gymPilotData.nutrition.savedFoods) ? gymPilotData.nutrition.savedFoods : [];
+}
+
+function renderNutritionFoods() {
+  const profile = getActiveProfile();
+  const query = nutritionEl("nutritionFoodSearch").value.trim().toLowerCase();
+  const own = nutritionFoods().filter(food => food?.profile === profile && typeof food.label === "string");
+  const hits = query ? own.filter(food => food.label.toLowerCase().includes(query)) : own.slice(0,8);
+  nutritionEl("nutritionFoodHeading").textContent = own.length
+    ? query ? hits.length ? "Search results" : "No foods match your search." : "Recent foods"
+    : "No saved foods yet. Tick Save food when you add one.";
+  const choices = nutritionEl("nutritionFoodChoices");
+  choices.replaceChildren();
+  for (const food of hits) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button";
+    const label = document.createElement("strong");
+    label.textContent = food.label;
+    const detail = document.createElement("small");
+    const portion = nutritionPortionLabel({...food, servings:1});
+    detail.textContent = [portion, ...nutritionValueLabels(food.values, 1)].join(" · ");
+    button.append(label, detail);
+    button.addEventListener("click", () => {
+      if (!nutritionDraft || nutritionDraft.profile !== profile || profile !== getActiveProfile()) return;
+      const form = nutritionEl("nutritionMealForm");
+      form.elements.namedItem("label").value = food.label;
+      form.elements.namedItem("servingSize").value = food.servingSize ?? "";
+      form.elements.namedItem("servingUnit").value = nutritionServingUnits.has(food.servingUnit) ? food.servingUnit : "g";
+      form.elements.namedItem("servings").value = 1;
+      form.elements.namedItem("saveFood").checked = false;
+      for (const [key] of nutritionMetrics) form.elements.namedItem(key).value = food.values?.[key] ?? "";
+      nutritionPickedFoodId = food.id;
+      nutritionEl("nutritionFoodPicker").open = false;
+      nutritionEl("nutritionMealMessage").textContent = "";
+      updateNutritionMealTotal(form);
+      form.elements.namedItem("servings").focus();
+    });
+    choices.append(button);
+  }
+}
+
+function savedNutritionFoodsAfterEntry(entry, saveFood, pickedId) {
+  const foods = nutritionFoods();
+  const matches = food => food.profile === entry.profile && food.label === entry.label &&
+    food.servingSize === entry.servingSize && food.servingUnit === entry.servingUnit &&
+    nutritionMetrics.every(([key]) => food.values?.[key] === entry.values?.[key]);
+  const existing = foods.find(food => food && (saveFood ? matches(food) : food.profile === entry.profile && food.id === pickedId));
+  if (existing) return [existing, ...foods.filter(food => food !== existing)];
+  if (!saveFood) return null;
+  const {profile, label, values, servingSize, servingUnit} = entry;
+  return [{id:crypto.randomUUID(), profile, label, values, ...(servingSize == null ? {} : {servingSize, servingUnit})}, ...foods];
+}
+
+function getNutritionTargets() {
+  return gymPilotData.nutrition.targetsByProfile?.[getActiveProfile()] || {};
+}
+
+function nutritionInputs(isTarget) {
+  return nutritionMetrics.map(([key, label, unit, step, max]) =>
+    '<label>' + label + ' (' + unit + ')<input name="' + key +
+    '" type="number" inputmode="' + (key === "calories" ? "numeric" : "decimal") +
+    '" min="' + (isTarget ? step : "0") + '" step="' + step + '" max="' + max + '"></label>'
+  ).join("");
+}
+
+function nutritionServingCount(entry) {
+  const count = Number(entry.servings);
+  return Number.isFinite(count) && count >= .001 && count <= 1000 ? count : 1;
+}
+
+function nutritionPortionLabel(entry) {
+  if (entry.servings == null) return "";
+  const count = nutritionServingCount(entry);
+  const size = Number(entry.servingSize);
+  const hasSize = Number.isFinite(size) && size > 0 && nutritionServingUnits.has(entry.servingUnit);
+  const unit = entry.servingUnit === "item" ? (size === 1 ? "item" : "items") : entry.servingUnit;
+  return nutritionPortionNumber.format(count) + (count === 1 ? " serving" : " servings") +
+    (hasSize ? " × " + nutritionPortionNumber.format(size) + " " + unit : "");
+}
+
+function nutritionValueLabels(values, servings) {
+  return nutritionMetrics.filter(([key]) => values?.[key] != null)
+    .map(([key, label, unit]) => nutritionNumber.format(Number(values[key]) * servings) + " " + unit +
+      (key === "calories" ? "" : " " + label.toLowerCase()));
+}
+
+function updateNutritionMealTotal(form) {
+  const count = form.elements.namedItem("servings");
+  const values = readNutritionValues(form);
+  const labels = count.validity.valid && nutritionMetrics.every(([key]) => form.elements.namedItem(key).validity.valid)
+    ? nutritionValueLabels(values, Number(count.value)) : [];
+  nutritionEl("nutritionMealTotal").textContent = labels.length ? "Total for this entry: " + labels.join(" · ") : "";
+}
+
+function nutritionTotals(entries) {
+  return Object.fromEntries(nutritionMetrics.map(([key]) => [key,
+    entries.reduce((sum, entry) => sum + (Number(entry.values?.[key]) || 0) * nutritionServingCount(entry), 0)
+  ]));
+}
+
+function renderNutritionMeter(metric, amount, target) {
+  const [key, label, unit] = metric;
+  const goal = Number(target);
+  const hasTarget = Number.isFinite(goal) && goal > 0;
+  const delta = Math.round((goal - amount) * 10) / 10;
+  const detail = hasTarget ? nutritionNumber.format(Math.abs(delta)) + ' ' + unit +
+    (delta < 0 ? ' over' : ' left') : 'No target set';
+  return '<div class="gp-nut-meter" data-nut-meter="' + key + '">' +
+    '<span>' + label + '</span><strong>' + nutritionNumber.format(amount) + ' ' + unit + '</strong>' +
+    (hasTarget ? '<small>of ' + nutritionNumber.format(goal) + ' ' + unit + '</small>' : '') +
+    '<small>' + detail + '</small>' +
+    (hasTarget ? '<progress class="gp-nut-bar" aria-label="' + label + ' progress" max="' + goal +
+      '" value="' + Math.min(amount, goal) + '"></progress>' : '') + '</div>';
+}
+
+function closeNutritionEditor() {
+  nutritionDraft = null;
+  nutritionPickedFoodId = null;
+  nutritionEl("nutritionMealForm").hidden = true;
+  nutritionEl("nutritionTargetForm").hidden = true;
+  nutritionEl("nutritionTargetButton").setAttribute("aria-expanded", "false");
+}
+
+function renderNutritionToday() {
+  const today = getNutritionDay();
+  const day = getNutritionSelectedDay();
+  const future = day > today;
+  const entries = nutritionDayEntries(day);
+  const targets = getNutritionTargets();
+  const totals = nutritionTotals(future ? entries : entries.filter(entry => !entry.planned));
+  nutritionEl("nutritionDayHeading").textContent = future ? "Nutrition · Plan" : day === today ? "Nutrition · Today" : "Nutrition · Diary";
+  nutritionEl("nutritionTodayDate").textContent = getActiveProfile() + " · " + nutritionDateLabel.format(parseNutritionDate(day));
+  nutritionEl("nutritionDate").textContent = nutritionDateLabel.format(parseNutritionDate(day));
+  nutritionEl("nutritionPrevious").disabled = day === nutritionMinDate;
+  nutritionEl("nutritionNext").disabled = day === nutritionMaxDate;
+  nutritionEl("nutritionBackToday").disabled = day === today;
+  nutritionEl("nutritionDayNote").textContent = future ? "These totals are planned, not logged as eaten." :
+    entries.some(entry => entry.planned) ? "Planned meals don’t count towards your totals until you log them as eaten." : "";
+  nutritionEl("nutritionCalories").innerHTML = renderNutritionMeter(nutritionMetrics[0], totals.calories, targets.calories);
+  nutritionEl("nutritionMacros").innerHTML = nutritionMetrics.slice(1).map(metric =>
+    renderNutritionMeter(metric, totals[metric[0]], targets[metric[0]])).join("");
+  const list = nutritionEl("nutritionMeals");
+  list.replaceChildren();
+  for (const meal of nutritionMealNames) {
+    const section = document.createElement("section");
+    section.className = "gp-nut-meal";
+    const head = document.createElement("div");
+    head.className = "gp-nut-meal-head";
+    const title = document.createElement("h4");
+    title.textContent = meal;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "secondary-button";
+    add.textContent = future ? "Plan meal" : "Quick add";
+    add.setAttribute("aria-label", (future ? "Plan " : "Quick add ") + meal.toLowerCase());
+    add.dataset.nutMeal = meal;
+    add.addEventListener("click", () => openNutritionMeal(meal));
+    head.append(title, add);
+    section.append(head);
+    const saved = entries.filter(entry => entry.meal === meal);
+    if (!saved.length) {
+      const empty = document.createElement("p");
+      empty.textContent = future ? "Nothing planned" : "Nothing logged";
+      section.append(empty);
+    }
+    for (const entry of saved) {
+      const row = document.createElement("div");
+      row.className = "gp-nut-entry";
+      const text = document.createElement("span");
+      const values = nutritionValueLabels(entry.values, nutritionServingCount(entry));
+      text.textContent = [entry.planned ? "Planned" : "", entry.label, nutritionPortionLabel(entry), ...values].filter(Boolean).join(" · ");
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "secondary-button";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", "Edit " + (entry.label || meal.toLowerCase() + " entry"));
+      edit.addEventListener("click", () => openNutritionMeal(meal, entry));
+      const actions = document.createElement("div");
+      actions.className = "gp-nut-entry-actions";
+      if (entry.planned && !future) {
+        const log = document.createElement("button");
+        log.type = "button";
+        log.className = "secondary-button";
+        log.textContent = "Log as eaten";
+        log.setAttribute("aria-label", "Log " + (entry.label || meal.toLowerCase()) + " as eaten");
+        log.addEventListener("click", () => {
+          if (entry.profile !== getActiveProfile() || entry.date !== getNutritionSelectedDay() || entry.date > getNutritionDay()) return;
+          const dailyLogs = nutritionEntries().map(saved => saved === entry ? {...entry, planned:false} : saved);
+          commitNutrition({dailyLogs}, entry.meal + " logged as eaten.", "nutritionStatus");
+        });
+        actions.append(log);
+      }
+      actions.append(edit);
+      row.append(text, actions);
+      section.append(row);
+    }
+    list.append(section);
+  }
+}
+
+function openNutritionMeal(meal, entry) {
+  closeNutritionEditor();
+  const form = nutritionEl("nutritionMealForm");
+  form.reset();
+  nutritionEl("nutritionFoodPicker").open = false;
+  renderNutritionFoods();
+  const day = getNutritionSelectedDay();
+  const planned = entry ? Boolean(entry.planned) : day > getNutritionDay();
+  nutritionDraft = {id: entry?.id, meal, profile: getActiveProfile(), date: day, planned};
+  nutritionEl("nutritionMealTitle").textContent = (entry ? "Edit " : planned ? "Plan " : "Quick add ") + meal.toLowerCase();
+  nutritionEl("nutritionSaveMeal").textContent = planned ? "Save plan" : "Save meal";
+  nutritionEl("nutritionMealMessage").textContent = "";
+  nutritionEl("nutritionStatus").textContent = "";
+  nutritionEl("nutritionRemoveMeal").hidden = !entry;
+  form.elements.namedItem("label").value = entry?.label || "";
+  for (const [key] of nutritionMetrics) form.elements.namedItem(key).value = entry?.values?.[key] ?? "";
+  form.elements.namedItem("servingSize").value = entry?.servingSize ?? "";
+  form.elements.namedItem("servingUnit").value = nutritionServingUnits.has(entry?.servingUnit) ? entry.servingUnit : "g";
+  form.elements.namedItem("servings").value = nutritionServingCount(entry || {});
+  updateNutritionMealTotal(form);
+  form.hidden = false;
+  form.elements.namedItem("label").focus();
+}
+
+function readNutritionValues(form) {
+  return Object.fromEntries(nutritionMetrics.flatMap(([key]) => {
+    const field = form.elements.namedItem(key);
+    return field.value === "" ? [] : [[key, Number(field.value)]];
+  }));
+}
+
+function commitNutrition(change, message, errorId) {
+  const original = gymPilotData.nutrition;
+  gymPilotData.nutrition = {...original, ...change};
+  try {
+    saveData();
+  } catch {
+    gymPilotData.nutrition = original;
+    nutritionEl(errorId).textContent = "Could not save on this device.";
+    return;
+  }
+  closeNutritionEditor();
+  renderNutritionToday();
+  nutritionEl("nutritionStatus").textContent = message;
+  if (errorId === "nutritionTargetMessage") nutritionEl("nutritionTargetButton").focus();
+  else nutritionEl("nutritionStatus").focus();
+}
+
+function setupNutritionToday() {
+  const targets = nutritionEl("nutritionTargetForm");
+  const meal = nutritionEl("nutritionMealForm");
+  nutritionEl("nutritionTargetFields").innerHTML = nutritionInputs(true);
+  nutritionEl("nutritionMealFields").innerHTML = nutritionInputs(false);
+  setupNutritionDateWheel();
+  nutritionEl("nutritionPrevious").addEventListener("click", () => moveNutritionDay(-1));
+  nutritionEl("nutritionNext").addEventListener("click", () => moveNutritionDay(1));
+  nutritionEl("nutritionBackToday").addEventListener("click", () => {
+    setNutritionDay(getNutritionDay());
+    nutritionEl("nutritionDate").focus();
+  });
+  nutritionEl("nutritionTargetButton").addEventListener("click", () => {
+    const wasOpen = !targets.hidden;
+    closeNutritionEditor();
+    if (wasOpen) return;
+    const values = getNutritionTargets();
+    for (const [key] of nutritionMetrics) targets.elements.namedItem(key).value = values[key] ?? "";
+    nutritionEl("nutritionTargetMessage").textContent = "";
+    nutritionEl("nutritionStatus").textContent = "";
+    targets.hidden = false;
+    nutritionEl("nutritionTargetButton").setAttribute("aria-expanded", "true");
+    targets.elements.namedItem("calories").focus();
+  });
+  targets.querySelector("[data-nut-cancel]").addEventListener("click", () => {
+    closeNutritionEditor();
+    nutritionEl("nutritionTargetButton").focus();
+  });
+  meal.querySelector("[data-nut-cancel]").addEventListener("click", () => {
+    const mealName = nutritionDraft?.meal;
+    closeNutritionEditor();
+    nutritionEl("nutritionMeals").querySelector('[data-nut-meal="' + mealName + '"]')?.focus();
+  });
+  targets.addEventListener("submit", event => {
+    event.preventDefault();
+    commitNutrition({targetsByProfile:{
+      ...gymPilotData.nutrition.targetsByProfile, [getActiveProfile()]:readNutritionValues(targets)
+    }}, "Daily targets saved.", "nutritionTargetMessage");
+  });
+  nutritionEl("nutritionFoodSearch").addEventListener("input", renderNutritionFoods);
+  nutritionEl("nutritionFoodSearch").addEventListener("keydown", event => {
+    if (event.key === "Enter") event.preventDefault();
+  });
+  meal.addEventListener("input", () => updateNutritionMealTotal(meal));
+  meal.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!nutritionDraft || nutritionDraft.profile !== getActiveProfile() || nutritionDraft.date !== getNutritionSelectedDay()) return;
+    const values = readNutritionValues(meal);
+    if (!Object.keys(values).length) {
+      nutritionEl("nutritionMealMessage").textContent = "Enter calories or at least one macro.";
+      return;
+    }
+    const saveFood = meal.elements.namedItem("saveFood").checked;
+    const nameField = meal.elements.namedItem("label");
+    const label = nameField.value.trim();
+    if (saveFood && !label) {
+      nutritionEl("nutritionMealMessage").textContent = "Give this food a name so you can find it again.";
+      nameField.focus();
+      return;
+    }
+    const servingSize = meal.elements.namedItem("servingSize").valueAsNumber;
+    const servingUnit = meal.elements.namedItem("servingUnit").value;
+    const entry = {...nutritionDraft, id: nutritionDraft.id || crypto.randomUUID(),
+      kind:"quickMeal", label, values,
+      servings:meal.elements.namedItem("servings").valueAsNumber,
+      ...(Number.isFinite(servingSize) ? {servingSize, servingUnit} : {})};
+    const entries = nutritionEntries();
+    const dailyLogs = nutritionDraft.id ? entries.map(saved => saved?.id === entry.id && saved?.kind === "quickMeal" &&
+      saved.profile === entry.profile && saved.date === entry.date ? entry : saved) : [...entries, entry];
+    const savedFoods = savedNutritionFoodsAfterEntry(entry, saveFood, nutritionPickedFoodId);
+    commitNutrition({dailyLogs, ...(savedFoods ? {savedFoods} : {})},
+      entry.meal + (entry.planned ? " plan saved." : " saved.") + (saveFood ? " Added to My foods." : ""), "nutritionMealMessage");
+  });
+  nutritionEl("nutritionRemoveMeal").addEventListener("click", () => {
+    if (!nutritionDraft?.id || nutritionDraft.profile !== getActiveProfile()) return;
+    if (!confirm("Delete this meal entry?")) return;
+    const {id, profile, date} = nutritionDraft;
+    const dailyLogs = nutritionEntries().filter(entry => !(entry?.kind === "quickMeal" &&
+      entry.id === id && entry.profile === profile && entry.date === date));
+    commitNutrition({dailyLogs}, "Meal entry deleted.", "nutritionMealMessage");
   });
 }
