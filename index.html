@@ -175,6 +175,7 @@
       </div>
     </div>
 
+    <p id="routineDeleteStatus" class="gp-nut-status" tabindex="-1" role="status"></p>
     <div id="routineList" class="item-list"></div>
   </div>
   <div class="card">
@@ -283,6 +284,7 @@
       </div>
     </div>
 
+    <p id="exerciseDeleteStatus" class="gp-nut-status" tabindex="-1" role="status"></p>
     <div id="exerciseList" class="item-list"></div>
   </div>
 </section>
@@ -1178,6 +1180,22 @@
       <p id="nutritionMealMessage" class="gp-nut-status" role="status"></p>
     </form>
     <div class="gp-nut-meals" id="nutritionMeals"></div>
+    <dialog id="nutritionSavedMealDialog" class="gp-nut-date-dialog" aria-labelledby="nutritionSavedMealTitle">
+      <form id="nutritionSavedMealForm">
+        <h3 id="nutritionSavedMealTitle"></h3>
+        <p id="nutritionSavedMealHint"></p>
+        <label id="nutritionSavedMealNameLabel">Meal name
+          <input id="nutritionSavedMealName" type="text" maxlength="80" placeholder="e.g. Usual breakfast">
+        </label>
+        <div class="gp-nut-saved-list" id="nutritionSavedMealList"></div>
+        <p class="gp-nut-status" id="nutritionSavedMealMessage" role="status"></p>
+        <div class="form-actions">
+          <button type="button" class="secondary-button" id="nutritionSavedMealCancel">Cancel</button>
+          <button type="submit" class="primary-button" id="nutritionSavedMealSubmit">Save meal</button>
+        </div>
+      </form>
+    </dialog>
+
   </div>
 </section>
 
@@ -1548,6 +1566,29 @@
   </div>
 
 </div>
+<dialog id="supersetDialog" class="gp-nut-date-dialog" aria-labelledby="supersetDialogTitle">
+  <form id="supersetForm">
+    <h3 id="supersetDialogTitle">Pair exercises</h3>
+    <p id="supersetPairHint"></p>
+    <label>Exercise B<select id="supersetPartner" required></select></label>
+    <p>The pair uses the higher set count for its rounds. Existing sets stay in place.</p>
+    <div class="form-actions">
+      <button type="button" class="secondary-button" id="supersetCancel">Cancel</button>
+      <button type="submit" class="primary-button">Create superset</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="savedItemDeleteDialog" class="gp-nut-date-dialog" aria-labelledby="savedItemDeleteTitle" aria-describedby="savedItemDeleteDetail">
+  <form id="savedItemDeleteForm">
+    <h3 id="savedItemDeleteTitle"></h3>
+    <p id="savedItemDeleteDetail"></p>
+    <p id="savedItemDeleteError" class="gp-nut-status" role="alert"></p>
+    <div class="form-actions">
+      <button type="button" id="savedItemDeleteCancel" class="secondary-button" autofocus>Cancel</button>
+      <button type="submit" class="danger-button">Delete</button>
+    </div>
+  </form>
+</dialog>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1667,6 +1667,36 @@
    Routine Action Buttons
 ---------------------------- */
 
+#routineDraftList .routine-draft-item {
+  flex-wrap: wrap;
+  row-gap: 0.75rem;
+}
+#routineDraftList .routine-draft-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  max-width: 100%;
+}
+#routineDraftList .routine-draft-actions button {
+  min-height: 44px;
+  margin: 0;
+}
+#routineDraftList .routine-draft-actions .danger-button,
+#routineList .routine-actions .danger-button,
+#exerciseList .exercise-actions .danger-button,
+#savedItemDeleteDialog .danger-button {
+  background: #fce8ef;
+  color: #1e3a8a;
+  border: 1px solid #1e3a8a;
+}
+#routineDraftList .routine-draft-actions .danger-button:hover,
+#routineList .routine-actions .danger-button:hover,
+#exerciseList .exercise-actions .danger-button:hover,
+#savedItemDeleteDialog .danger-button:hover {
+  background: #f7d9e4;
+}
+
 .routine-actions .small-button,
 .routine-actions .danger-button {
   min-height: 42px;
@@ -2813,7 +2843,7 @@ body.gym-light :is(.secondary-button, .small-button) {
 body.gym-light :is(.secondary-button, .small-button):not(:disabled):hover {
   background:var(--accent-soft);color:var(--accent-strong);
 }
-body.gym-light :is(#workout, #routines, #library, #settings, #nutrition, #progress, #plannerModal)
+body.gym-light :is(#workout, #routines, #library, #settings, #nutrition, #progress, #plannerModal, #nutritionSavedMealDialog, #supersetDialog)
   :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),select,textarea) {
   color:var(--text);background:var(--bg-start);border-color:var(--accent-border);
 }
@@ -2831,7 +2861,7 @@ body.gym-light :is(.stat-number,.history-stats .data-preview-item span,.planner-
 body.gym-light #historyPanel .history-card #historySummary {background:var(--accent-soft);color:var(--text);border-color:var(--border);}
 body.gym-light .planner-routine-picker select option { background:var(--surface); color:var(--text); }
 body.gym-light :is(button,input,select,textarea,summary):focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
-/* Bring back the original blue and pink canvas, without darkening cards or fields. */
+/* Bold profile canvases and primary actions; cards and fields stay light. */
 body.gym-light.theme-blue {
   --canvas-start:#0284c7;
   --canvas-end:#0ea5e9;
@@ -2852,18 +2882,28 @@ body.gym-light.theme-pink {
   --bold-action-hover:#fbc7e5;
   --bold-action-ink:#500724;
 }
-body.gym-light:is(.theme-blue,.theme-pink) {
+body.gym-light.theme-green {
+  --canvas-start:#239963;
+  --canvas-end:#54cc87;
+  --canvas-glow-one:rgba(192, 252, 217, .40);
+  --canvas-glow-two:rgba(8, 93, 62, .34);
+  --canvas-ink:#06271a;
+  --bold-action:#7ce4a8;
+  --bold-action-hover:#9becbd;
+  --bold-action-ink:#0a3824;
+}
+body.gym-light:is(.theme-blue,.theme-pink,.theme-green) {
   background:
     radial-gradient(circle at top left, var(--canvas-glow-one), transparent 38%),
     radial-gradient(circle at bottom right, var(--canvas-glow-two), transparent 36%),
     linear-gradient(160deg,var(--canvas-start),var(--canvas-end));
 }
-body.gym-light:is(.theme-blue,.theme-pink) .app-header :is(h1,p) { color:var(--canvas-ink); }
-body.gym-light:is(.theme-blue,.theme-pink) .primary-button {
+body.gym-light:is(.theme-blue,.theme-pink,.theme-green) .app-header :is(h1,p) { color:var(--canvas-ink); }
+body.gym-light:is(.theme-blue,.theme-pink,.theme-green) .primary-button {
   background:var(--bold-action);
   color:var(--bold-action-ink);
 }
-body.gym-light:is(.theme-blue,.theme-pink) .primary-button:hover { background:var(--bold-action-hover); }
+body.gym-light:is(.theme-blue,.theme-pink,.theme-green) .primary-button:hover { background:var(--bold-action-hover); }
 /* Soften the navigation surfaces while retaining the active profile pill. */
 body.gym-light {
   --nav-track:#edf4fb;
@@ -2937,6 +2977,18 @@ body.gym-light :is(.tab-button, .planner-history-tab):not(.active):hover {
   box-sizing: border-box; padding: 1rem; color: var(--text, #14233a);
   background: var(--surface, #fff); border: 1px solid var(--border); border-radius: 1rem;
 }
+
+.gp-superset-card { min-width:0; border:2px solid var(--accent-border); }
+.gp-superset-card .gp-superset-kicker { color:var(--accent); font-weight:800; }
+.gp-superset-round { margin-top:.7rem; padding:.6rem; border:1px solid var(--border); border-radius:.7rem; }
+.gp-superset-round h5,.gp-superset-round p { margin:0 0 .45rem; }
+.gp-superset-round .workout-set-row { margin:.35rem 0 .55rem; }
+.gp-superset-name { display:block; color:var(--text); overflow-wrap:anywhere; margin:.4rem 0; }
+.gp-superset-badge { display:inline-block; color:var(--accent); background:var(--accent-soft); border-radius:.45rem; padding:.12rem .4rem; font-size:.875rem; }
+.gp-superset-tools { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.55rem; }
+.gp-superset-tools button, #supersetDialog select { min-height:44px; }
+.gp-superset-card .workout-set-check input { width:1.15rem; height:1.15rem; }
+#supersetDialog select { display:block; width:100%; margin:.35rem 0 .75rem; font-size:1rem; }
 .gp-nut-date-dialog::backdrop { background: rgba(11, 24, 45, .55); }
 .gp-nut-date-dialog h3 { margin: 0 0 .35rem; }
 .gp-nut-date-dialog p { margin: 0 0 .75rem; color: var(--muted); }
@@ -2983,6 +3035,17 @@ body.gym-light :is(.tab-button, .planner-history-tab):not(.active):hover {
 [data-nut-meter="protein"] { --meter-colour: #b45309; }
 [data-nut-meter="carbs"] { --meter-colour: #0f766e; }
 [data-nut-meter="fat"] { --meter-colour: #7e22ce; }
+
+.gp-nut-meal-tools { margin: .55rem 0; }
+.gp-nut-meal-tools button { min-height: 44px; }
+.gp-nut-saved-list { display: grid; gap: .5rem; margin: .65rem 0; }
+.gp-nut-saved-choice { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.gp-nut-saved-row { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; overflow-wrap: anywhere; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+.gp-nut-saved-row input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex: none; margin: 0; accent-color: var(--accent-strong); }
+.gp-nut-saved-row input[type="number"] { width: 6rem; min-height: 44px; font-size: 1rem; }
+.gp-nut-saved-row span { flex: 1 1 10rem; min-width: 0; }
+#nutritionSavedMealDialog input[type="text"] { width: 100%; min-height: 44px; box-sizing: border-box; font-size: 1rem; }
+
 .gp-nut-meals { display: grid; gap: .6rem; }
 .gp-nut-meal p { margin: .4rem 0 0; color: var(--muted); }
 .gp-nut-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; padding-top: .55rem; border-top: 1px solid var(--border); }

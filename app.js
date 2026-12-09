@@ -158,6 +158,8 @@ document.addEventListener("DOMContentLoaded", () => {
   setupTabs();
   setupDashboardJumpButtons();
   setupExerciseLibrary();
+  setupSavedItemDelete();
+  setupSupersetDialog();
   setupRoutineBuilder();
   setupWorkoutMode();
   setupRunLogging();
@@ -691,39 +693,87 @@ function editExercise(exerciseId) {
   });
 }
 
-function deleteExercise(exerciseId) {
-  const exercise = gymPilotData.exercises.find((item) => item.id === exerciseId);
+let savedItemToDelete = null;
 
-  if (!exercise) {
-    return;
-  }
+function openSavedItemDelete(kind, id) {
+  const items = kind === "exercise" ? gymPilotData.exercises : gymPilotData.routines;
+  const item = items.find(entry => entry.id === id);
+  const dialog = document.getElementById("savedItemDeleteDialog");
+  if (!item || dialog.open) return;
+  savedItemToDelete = {kind, item};
+  document.getElementById("savedItemDeleteTitle").textContent = "Delete " + item.name + "?";
+  document.getElementById("savedItemDeleteDetail").textContent = kind === "exercise"
+    ? "This also removes the exercise from any saved routines. Your workout history and PBs will stay."
+    : "This removes the saved routine. Workouts you’ve already logged or started will stay.";
+  document.getElementById("savedItemDeleteError").textContent = "";
+  dialog.showModal();
+}
 
-  const confirmed = confirm(`Delete ${exercise.name}? This will also remove it from saved routines.`);
+function setupSavedItemDelete() {
+  const dialog = document.getElementById("savedItemDeleteDialog");
+  document.getElementById("savedItemDeleteCancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (!dialog.open) savedItemToDelete = null; });
+  document.getElementById("savedItemDeleteForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const pending = savedItemToDelete;
+    if (!pending || !dialog.open) return;
+    const {kind, item} = pending;
+    const oldExercises = gymPilotData.exercises;
+    const oldRoutines = gymPilotData.routines;
+    if (!(kind === "exercise" ? oldExercises : oldRoutines).includes(item)) {
+      document.getElementById("savedItemDeleteError").textContent = "This item is no longer in the list.";
+      return;
+    }
 
-  if (!confirmed) {
-    return;
-  }
+    function removeExerciseAndUnlink(exercises) {
+      const severed = new Set(exercises.filter(entry => entry.exerciseId === item.id && entry.supersetId)
+        .map(entry => entry.supersetId));
+      return exercises.filter(entry => entry.exerciseId !== item.id).map(entry => {
+        if (!severed.has(entry.supersetId)) return entry;
+        const copy = {...entry};
+        delete copy.supersetId;
+        delete copy.supersetOrder;
+        return copy;
+      });
+    }
 
-  gymPilotData.exercises = gymPilotData.exercises.filter((item) => item.id !== exerciseId);
-
-  currentRoutineExercises = currentRoutineExercises.filter((item) => item.exerciseId !== exerciseId);
-
-  gymPilotData.routines = gymPilotData.routines.map((routine) => {
-    return {
-      ...routine,
-      exercises: (routine.exercises || []).filter((item) => item.exerciseId !== exerciseId)
-    };
+    if (kind === "exercise") {
+      gymPilotData.exercises = oldExercises.filter(entry => entry.id !== item.id);
+      gymPilotData.routines = oldRoutines.map(routine => ({...routine, exercises: removeExerciseAndUnlink(routine.exercises || [])}));
+    } else {
+      gymPilotData.routines = oldRoutines.filter(entry => entry.id !== item.id);
+    }
+    try {
+      saveData();
+    } catch {
+      gymPilotData.exercises = oldExercises;
+      gymPilotData.routines = oldRoutines;
+      document.getElementById("savedItemDeleteError").textContent = "Couldn’t save on this device. Nothing was deleted.";
+      return;
+    }
+    dialog.close();
+    if (kind === "exercise") {
+      currentRoutineExercises = removeExerciseAndUnlink(currentRoutineExercises);
+      renderExerciseLibrary();
+      populateRoutineExerciseSelect();
+      renderRoutineDraftList();
+      if (document.getElementById("exerciseId").value === item.id) resetExerciseForm();
+    } else if (document.getElementById("routineId").value === item.id) {
+      resetRoutineForm();
+    }
+    renderDashboard();
+    renderRoutineBuilder();
+    populateWorkoutRoutineSelect();
+    populatePlannerRoutineSelect();
+    renderPlanner();
+    const status = document.getElementById(kind + "DeleteStatus");
+    status.textContent = item.name + " deleted.";
+    status.focus();
   });
+}
 
-  saveData();
-
-  renderDashboard();
-  renderExerciseLibrary();
-  populateRoutineExerciseSelect();
-  populateWorkoutRoutineSelect();
-  renderRoutineDraftList();
-  renderRoutineBuilder();
-  resetExerciseForm();
+function deleteExercise(exerciseId) {
+  openSavedItemDelete("exercise", exerciseId);
 }
 
 function resetExerciseForm() {
@@ -853,6 +903,8 @@ function saveRoutineExerciseEdit() {
 
   item.plannedWeight = document.getElementById("routineEditWeight").value.trim();
   item.plannedUnit = document.getElementById("routineEditUnit").value || "kg";
+  const pair = getSupersetPair(currentRoutineExercises, item);
+  if (pair) pair.forEach(member => member.plannedSets = supersetRoutineCount(item));
 
   renderRoutineDraftList();
   closeRoutineExerciseEditModal();
@@ -913,6 +965,8 @@ function renderRoutineDraftList() {
   }
 
   draftList.innerHTML = currentRoutineExercises.map((item, index) => {
+    const pair = getSupersetPair(currentRoutineExercises, item);
+    const number = supersetNumbers(currentRoutineExercises).get(item.supersetId);
     const detailParts = [];
 
     if (item.plannedSets !== "") {
@@ -931,12 +985,14 @@ function renderRoutineDraftList() {
       <div class="routine-draft-item">
         <div>
           <strong>${index + 1}. ${escapeHTML(item.name)}</strong>
+          ${pair ? `<span class="gp-superset-badge">Superset ${number} · ${pair[0] === item ? "A" : "B"}</span>` : ""}
           <div class="routine-exercise-detail">
             ${detailParts.length ? detailParts.join(" • ") : "No plan entered"}
           </div>
         </div>
 
         <div class="routine-draft-actions">
+  ${supersetAction("routine", index, currentRoutineExercises, item)}
   <button class="small-button" type="button" onclick="editRoutineDraftExercise('${item.draftId}')">
     Edit
   </button>
@@ -951,6 +1007,8 @@ function renderRoutineDraftList() {
 }
 
 function removeExerciseFromRoutineDraft(draftId) {
+  const item = currentRoutineExercises.find(exercise => exercise.draftId === draftId);
+  clearSupersetLink(currentRoutineExercises, item);
   currentRoutineExercises = currentRoutineExercises.filter((item) => item.draftId !== draftId);
   renderRoutineDraftList();
 }
@@ -965,6 +1023,8 @@ function saveRoutineFromForm() {
     notes: document.getElementById("routineNotes").value.trim(),
     exercises: currentRoutineExercises.map((item) => ({
       routineExerciseId: item.routineExerciseId || crypto.randomUUID(),
+      supersetId: item.supersetId || undefined,
+      supersetOrder: item.supersetOrder || undefined,
       exerciseId: item.exerciseId,
       name: item.name,
       type: item.type || "",
@@ -1120,6 +1180,8 @@ function editRoutine(routineId) {
   currentRoutineExercises = (routine.exercises || []).map((item) => ({
   draftId: crypto.randomUUID(),
   routineExerciseId: item.routineExerciseId || crypto.randomUUID(),
+  supersetId: item.supersetId,
+  supersetOrder: item.supersetOrder,
   exerciseId: item.exerciseId,
   name: item.name,
   type: item.type || "",
@@ -1188,31 +1250,7 @@ function duplicateRoutine(routineId) {
   renderPlanner();
 }
 function deleteRoutine(routineId) {
-  const routine = gymPilotData.routines.find((item) => item.id === routineId);
-
-  if (!routine) {
-    return;
-  }
-
-  const confirmed = confirm(`Delete ${routine.name}?`);
-
-  if (!confirmed) {
-    return;
-  }
-
-  gymPilotData.routines = gymPilotData.routines.filter((item) => item.id !== routineId);
-
-  if (activeWorkout && activeWorkout.routineId === routineId) {
-    activeWorkout = null;
-  }
-
-  saveData();
-
-  renderDashboard();
-  renderRoutineBuilder();
-  populateWorkoutRoutineSelect();
-  renderWorkoutMode();
-  resetRoutineForm();
+  openSavedItemDelete("routine", routineId);
 }
 
 function resetRoutineForm() {
@@ -1842,6 +1880,8 @@ function startWorkout() {
 
       return {
         workoutExerciseId: crypto.randomUUID(),
+        supersetId: exercise.supersetId,
+        supersetOrder: exercise.supersetOrder,
         exerciseId: exercise.exerciseId,
         name: exercise.name,
         type: exercise.type || "",
@@ -2051,6 +2091,199 @@ function updateFloatingRestTimerVisibility() {
 }
 
 
+
+function getSupersetPair(exercises, item) {
+  if (!item || !item.supersetId) return null;
+  const pair = exercises.filter(exercise => exercise.supersetId === item.supersetId);
+  return pair.length === 2 ? pair.sort((a, b) => (a.supersetOrder || 0) - (b.supersetOrder || 0)) : null;
+}
+
+function supersetNumbers(exercises) {
+  const numbers = new Map();
+  for (const exercise of exercises) {
+    if (!numbers.has(exercise.supersetId) && getSupersetPair(exercises, exercise)) {
+      numbers.set(exercise.supersetId, numbers.size + 1);
+    }
+  }
+  return numbers;
+}
+
+function clearSupersetLink(exercises, item) {
+  const pair = getSupersetPair(exercises, item) || (item ? [item] : []);
+  for (const exercise of pair) {
+    delete exercise.supersetId;
+    delete exercise.supersetOrder;
+  }
+}
+
+function supersetRoutineCount(item) {
+  const count = Number(item.plannedSets);
+  return Number.isInteger(count) && count > 0 ? Math.min(count, 100) : 1;
+}
+
+function supersetAction(context, index, exercises, exercise) {
+  const pair = getSupersetPair(exercises, exercise);
+  if (pair) return `<button type="button" class="secondary-button" onclick="unlinkGymSuperset('${context}', ${index})">Unlink</button>`;
+  if (!exercises.some(item => item !== exercise && !getSupersetPair(exercises, item))) return "";
+  return `<button type="button" class="secondary-button" onclick="openSupersetDialog('${context}', ${index})">Pair exercise</button>`;
+}
+
+function supersetExercises(context) {
+  return context === "routine" ? currentRoutineExercises : activeWorkout?.exercises;
+}
+
+function saveSupersetChange(context) {
+  if (context === "routine") renderRoutineDraftList();
+  else {
+    saveActiveWorkout();
+    renderWorkoutMode();
+    updateSaveStatus("Saved");
+  }
+}
+
+function unlinkGymSuperset(context, index) {
+  const items = supersetExercises(context);
+  if (!items?.[index]) return;
+  clearSupersetLink(items, items[index]);
+  saveSupersetChange(context);
+}
+
+function extendSupersetSets(exercise, count) {
+  while (exercise.sets.length < count) {
+    const last = exercise.sets.at(-1);
+    exercise.sets.push({
+      setId: crypto.randomUUID(), setNumber: exercise.sets.length + 1, completed: false,
+      actualReps: last ? last.actualReps : (exercise.plannedReps || ""),
+      actualWeight: last ? last.actualWeight : (exercise.plannedWeight || ""),
+      actualUnit: last ? last.actualUnit : (exercise.plannedUnit || "kg")
+    });
+  }
+  exercise.plannedSets = exercise.sets.length;
+}
+
+let supersetDraft = null;
+function openSupersetDialog(context, index) {
+  const exercises = supersetExercises(context);
+  const first = exercises?.[index];
+  if (!first || getSupersetPair(exercises, first)) return;
+  supersetDraft = {context, first, workoutId: activeWorkout?.id};
+  const select = document.getElementById("supersetPartner");
+  select.replaceChildren(new Option("Choose second exercise", ""));
+  exercises.forEach((item, i) => {
+    if (item !== first && !getSupersetPair(exercises, item)) select.add(new Option(item.name, String(i)));
+  });
+  document.getElementById("supersetPairHint").textContent = "Exercise A: " + first.name;
+  document.getElementById("supersetDialog").showModal();
+}
+
+function setupSupersetDialog() {
+  const dialog = document.getElementById("supersetDialog");
+  document.getElementById("supersetCancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (!dialog.open) supersetDraft = null; });
+  document.getElementById("supersetForm").addEventListener("submit", event => {
+    event.preventDefault();
+    if (!supersetDraft) return;
+    const {context, first, workoutId} = supersetDraft;
+    const exercises = supersetExercises(context);
+    const value = document.getElementById("supersetPartner").value;
+    if (!value || !exercises?.includes(first) || (context === "workout" && workoutId !== activeWorkout?.id)) return;
+    const second = exercises[Number(value)];
+    if (!second || second === first || getSupersetPair(exercises, first) || getSupersetPair(exercises, second)) return;
+    const pair = [first, second];
+    const id = crypto.randomUUID();
+    const rounds = Math.max(...pair.map(item => context === "routine" ? supersetRoutineCount(item) : item.sets.length));
+    pair.forEach((item, index) => {
+      item.supersetId = id;
+      item.supersetOrder = index + 1;
+      if (context === "routine") item.plannedSets = rounds;
+      else extendSupersetSets(item, rounds);
+    });
+    dialog.close();
+    saveSupersetChange(context);
+  });
+}
+
+function changeSupersetRound(index, add) {
+  const exercises = activeWorkout?.exercises;
+  const pair = exercises && getSupersetPair(exercises, exercises[index]);
+  if (!pair) return;
+  const rounds = Math.max(...pair.map(item => item.sets.length));
+  if (add) {
+    if (rounds >= 100) return;
+    pair.forEach(item => extendSupersetSets(item, rounds + 1));
+  } else {
+    if (rounds <= 1 || pair.some(item => item.sets[rounds - 1]?.completed)) return;
+    pair.forEach(item => {
+      if (item.sets.length === rounds) item.sets.pop();
+      item.plannedSets = item.sets.length;
+    });
+  }
+  saveSupersetChange("workout");
+}
+
+function renderSupersetCard(pair, number, index) {
+  const rounds = Math.max(...pair.map(item => item.sets.length));
+  const done = Array.from({length:rounds}, (_, i) => pair.every(item => item.sets[i]?.completed)).filter(Boolean).length;
+  const lastComplete = pair.some(item => item.sets[rounds - 1]?.completed);
+  return `<article class="workout-exercise-card gp-superset-card">
+    <div class="workout-exercise-heading">
+      <h4 class="gp-superset-kicker">Superset ${number}</h4>
+      <span>${done} of ${rounds} rounds complete</span>
+    </div>
+    <p class="routine-exercise-detail">Do A, then B. Rest starts after both sets are ticked.</p>
+    ${Array.from({length:rounds}, (_, i) => {
+      const completed = pair.filter(item => item.sets[i]?.completed).length;
+      return `<section class="gp-superset-round" aria-label="Round ${i + 1}">
+        <h5>Round ${i + 1} <span class="gp-superset-badge">${completed}/2 done</span></h5>
+        ${pair.map((exercise,j) => `<strong class="gp-superset-name">${j ? "B" : "A"} · ${escapeHTML(exercise.name)}</strong>
+          ${exercise.sets[i] ? renderWorkoutSetRow(exercise, exercise.sets[i], j ? "B" : "A", true) : "<p>No set for this round.</p>"}`).join("")}
+      </section>`;
+    }).join("")}
+    <div class="gp-superset-tools">
+      <button type="button" class="secondary-button" onclick="changeSupersetRound(${index},true)" ${rounds >= 100 ? "disabled" : ""}>+ Add round</button>
+      <button type="button" class="secondary-button" onclick="changeSupersetRound(${index},false)" ${rounds <= 1 || lastComplete ? "disabled" : ""}>− Remove round</button>
+      <button type="button" class="secondary-button" onclick="unlinkGymSuperset('workout',${index})">Unlink</button>
+    </div>
+  </article>`;
+}
+
+function renderWorkoutSetRow(exercise, set, label = "Set " + set.setNumber, paired = false) {
+      return `
+        <div class="workout-set-row">
+          <label class="workout-set-check">
+            <input
+              type="checkbox"
+              ${set.completed ? "checked" : ""}
+              data-superset-set="${escapeHTML(set.setId)}"
+              aria-label="${escapeHTML(label + (paired ? " " + exercise.name : ""))}"
+              onchange="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'completed', this.checked)"
+            />
+            ${escapeHTML(label)}
+          </label>
+
+          <label>
+            Reps
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value="${escapeHTML(set.actualReps)}"
+              oninput="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'actualReps', this.value)"
+            />
+          </label>
+
+          
+<label>
+  KG / Time
+  <input type="text"
+    value="${escapeHTML(set.actualWeight)}"
+    oninput="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'actualWeight', this.value)" />
+</label>
+
+        </div>
+      `;
+}
+
 function renderWorkoutMode() {
   const title = document.getElementById("activeWorkoutTitle");
   const summary = document.getElementById("activeWorkoutSummary");
@@ -2068,7 +2301,7 @@ function renderWorkoutMode() {
     title.textContent = "No active workout";
     summary.textContent = "Choose a routine above to begin.";
     list.innerHTML = "";
-    
+
     saveButton.classList.remove("visible");
 
     if (addActions) {
@@ -2095,43 +2328,18 @@ updateFloatingRestTimerVisibility();
 }
 
 
- 
+
+  const numbers = supersetNumbers(activeWorkout.exercises);
+  const emitted = new Set();
   list.innerHTML = activeWorkout.exercises.map((exercise) => {
-    const setRows = exercise.sets.map((set) => {
-      return `
-        <div class="workout-set-row">
-          <label class="workout-set-check">
-            <input
-              type="checkbox"
-              ${set.completed ? "checked" : ""}
-              onchange="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'completed', this.checked)"
-            />
-            Set ${set.setNumber}
-          </label>
-
-          <label>
-            Reps
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value="${escapeHTML(set.actualReps)}"
-              oninput="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'actualReps', this.value)"
-            />
-          </label>
-
-          
-<label>
-  KG / Time
-  <input type="text"
-    value="${escapeHTML(set.actualWeight)}"
-    oninput="updateWorkoutSet('${exercise.workoutExerciseId}', '${set.setId}', 'actualWeight', this.value)" />
-</label>
-
-        </div>
-      `;
-    }).join("");
-
+    const index = activeWorkout.exercises.indexOf(exercise);
+    const pair = getSupersetPair(activeWorkout.exercises, exercise);
+    if (pair) {
+      if (emitted.has(exercise.supersetId)) return "";
+      emitted.add(exercise.supersetId);
+      return renderSupersetCard(pair, numbers.get(exercise.supersetId), index);
+    }
+    const setRows = exercise.sets.map(set => renderWorkoutSetRow(exercise, set)).join("");
 
     return `
       <article class="workout-exercise-card">
@@ -2141,6 +2349,7 @@ updateFloatingRestTimerVisibility();
           <h4>${escapeHTML(exercise.name)}</h4>
 
           <div class="workout-exercise-actions">
+            ${supersetAction("workout", index, activeWorkout.exercises, exercise)}
 
             <button
               type="button"
@@ -2247,8 +2456,8 @@ function openWorkoutSwapExerciseModal(workoutExerciseId) {
 
   select.disabled = libraryExercises.length === 0;
 
-  document.getElementById("workoutSwapSets").value =
-    exercise.sets.length;
+  document.getElementById("workoutSwapSets").value = exercise.sets.length;
+  document.getElementById("workoutSwapSets").readOnly = !!getSupersetPair(activeWorkout.exercises, exercise);
 
   document.getElementById("workoutSwapReps").value =
     exercise.plannedReps ?? "";
@@ -2434,7 +2643,7 @@ function saveWorkoutExerciseSwap() {
   const weightValue = document.getElementById("workoutSwapWeight").value;
   const unitValue = document.getElementById("workoutSwapUnit").value;
 
-  const plannedSets = Number(setsValue);
+  const plannedSets = getSupersetPair(activeWorkout.exercises, oldExercise) ? oldExercise.sets.length : Number(setsValue);
 
   if (
     setsValue.trim() === "" ||
@@ -2470,6 +2679,8 @@ function saveWorkoutExerciseSwap() {
   }
 
   const newExercise = {
+    supersetId: oldExercise.supersetId,
+    supersetOrder: oldExercise.supersetOrder,
     workoutExerciseId: crypto.randomUUID(),
     exerciseId: replacement.id,
     name: replacement.name,
@@ -2589,6 +2800,7 @@ function removeActiveWorkoutExercise(workoutExerciseId) {
     return;
   }
 
+  clearSupersetLink(activeWorkout.exercises, exercise);
   activeWorkout.exercises = activeWorkout.exercises.filter(
     item => item.workoutExerciseId !== workoutExerciseId
   );
@@ -2605,6 +2817,11 @@ function updateWorkoutSet(workoutExerciseId, setId, field, value) {
     return;
   }
 
+  const target = activeWorkout.exercises.find(item => item.workoutExerciseId === workoutExerciseId);
+  const roundIndex = target?.sets.findIndex(set => set.setId === setId) ?? -1;
+  const pair = getSupersetPair(activeWorkout.exercises, target);
+  const startRest = field === "completed" && !!value && roundIndex >= 0 && pair &&
+    !target.sets[roundIndex].completed && pair.find(item => item !== target).sets[roundIndex]?.completed;
   activeWorkout.exercises = activeWorkout.exercises.map((exercise) => {
     if (exercise.workoutExerciseId !== workoutExerciseId) {
       return exercise;
@@ -2628,7 +2845,14 @@ function updateWorkoutSet(workoutExerciseId, setId, field, value) {
     saveActiveWorkout();
 
   if (field === "completed") {
+    const restoreFocus = pair && document.activeElement?.dataset.supersetSet === setId;
+    if (startRest) {
+      resetRestTimer();
+      startPauseRestTimer();
+    }
     renderWorkoutMode();
+    if (restoreFocus) Array.from(document.querySelectorAll("[data-superset-set]"))
+      .find(input => input.dataset.supersetSet === setId)?.focus({preventScroll:true});
   }
 }
 
@@ -3386,6 +3610,7 @@ if (historyFilter && historyFilter.type === "range") {
   historySummary.textContent = `${workouts.length} completed ${workouts.length === 1 ? "workout" : "workouts"} • ${totalSets} completed sets`;
 
   historyList.innerHTML = workouts.map((workout) => {
+    const numbers = supersetNumbers(workout.exercises);
     const exerciseRows = workout.exercises.map((exercise) => {
       
 const completedSets = exercise.sets.filter(
@@ -3441,6 +3666,7 @@ const completedSetRows = groupedSets.map((group) => {
       return `
         <div class="history-exercise-row">
           <strong>${escapeHTML(exercise.name)}</strong>
+          ${numbers.has(exercise.supersetId) ? `<span class="gp-superset-badge">Superset ${numbers.get(exercise.supersetId)} · ${exercise.supersetOrder === 2 ? "B" : "A"}</span>` : ""}
           ${completedSetRows || `<div class="completed-set">No completed sets ticked.</div>`}
         </div>
       `;
@@ -3768,8 +3994,10 @@ function buildWorkoutSummary(workoutId) {
     return lines.join("\n");
   }
 
+  const numbers = supersetNumbers(workout.exercises);
   workout.exercises.forEach((exercise) => {
-    lines.push(exercise.name);
+    const number = numbers.get(exercise.supersetId);
+    lines.push(number ? `Superset ${number} · ${exercise.supersetOrder === 2 ? "B" : "A"}: ${exercise.name}` : exercise.name);
 
     const completedSets = exercise.sets.filter((set) => set.completed);
 
@@ -4612,6 +4840,135 @@ function savedNutritionFoodsAfterEntry(entry, saveFood, pickedId) {
   return [{id:crypto.randomUUID(), profile, label, values, ...(servingSize == null ? {} : {servingSize, servingUnit})}, ...foods];
 }
 
+
+function savedNutritionMeals() {
+  return (Array.isArray(gymPilotData.nutrition.savedMeals) ? gymPilotData.nutrition.savedMeals : [])
+    .filter(meal => meal?.profile === getActiveProfile() && typeof meal.name === "string" && Array.isArray(meal.foods) && meal.foods.length);
+}
+
+function nutritionMealButton(label, action) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary-button";
+  button.textContent = label;
+  button.addEventListener("click", action);
+  return button;
+}
+
+function nutritionMealFoodSnapshot(entry) {
+  const servingSize = Number(entry.servingSize);
+  return {
+    label: entry.label || "",
+    servings: nutritionServingCount(entry),
+    values: Object.fromEntries(nutritionMetrics.flatMap(([key]) =>
+      Number.isFinite(entry.values?.[key]) && entry.values[key] >= 0 ? [[key, entry.values[key]]] : [])),
+    ...(servingSize > 0 && Number.isFinite(servingSize) && nutritionServingUnits.has(entry.servingUnit)
+      ? {servingSize, servingUnit: entry.servingUnit} : {})
+  };
+}
+
+let savedMealDraft = null;
+function openSavedNutritionMeal(mode, meal, foods = [], name = "") {
+  const dialog = nutritionEl("nutritionSavedMealDialog");
+  const list = nutritionEl("nutritionSavedMealList");
+  const title = nutritionEl("nutritionSavedMealTitle");
+  const hint = nutritionEl("nutritionSavedMealHint");
+  const nameInput = nutritionEl("nutritionSavedMealName");
+  const submit = nutritionEl("nutritionSavedMealSubmit");
+  const date = getNutritionSelectedDay();
+  const planned = date > getNutritionDay();
+  const snapshot = foods.map(nutritionMealFoodSnapshot);
+  savedMealDraft = {mode, meal, date, profile: getActiveProfile(), foods: snapshot, name};
+  list.replaceChildren();
+  nutritionEl("nutritionSavedMealMessage").textContent = "";
+  nutritionEl("nutritionSavedMealNameLabel").hidden = mode !== "save";
+  nameInput.value = "";
+  nameInput.required = mode === "save";
+  submit.hidden = mode === "pick";
+  const target = meal.toLowerCase() + " · " + nutritionDateLabel.format(parseNutritionDate(date));
+
+  if (mode === "pick") {
+    title.textContent = "My meals";
+    hint.textContent = "Choose a saved meal for " + target;
+    for (const saved of savedNutritionMeals()) {
+      const select = nutritionMealButton(saved.name + " · " + saved.foods.length + (saved.foods.length === 1 ? " food" : " foods"),
+        () => openSavedNutritionMeal("use", meal, saved.foods, saved.name));
+      select.classList.add("gp-nut-saved-choice");
+      list.append(select);
+    }
+  } else {
+    title.textContent = mode === "save" ? "Save as meal" : name;
+    hint.textContent = mode === "save" ? "Choose which foods to keep together for next time." :
+      (planned ? "Plan for " : "Log for ") + target + ". Portion changes apply only to this diary date.";
+    submit.textContent = mode === "save" ? "Save meal" : planned ? "Plan meal" : "Log meal";
+    savedMealDraft.controls = snapshot.map((food, index) => {
+      const row = document.createElement("label");
+      row.className = "gp-nut-saved-row";
+      const label = document.createElement("span");
+      const foodName = food.label || "Food " + (index + 1);
+      label.textContent = (mode === "save" ? [foodName, nutritionPortionLabel(food)] :
+        [foodName, food.servingSize ? "Per serving: " + nutritionPortionNumber.format(food.servingSize) + " " + food.servingUnit : "Servings"]).join(" · ");
+      const input = document.createElement("input");
+      if (mode === "save") {
+        input.type = "checkbox";
+        input.checked = true;
+        row.append(input, label);
+      } else {
+        input.type = "number";
+        input.inputMode = "decimal";
+        input.min = "0.001";
+        input.max = "1000";
+        input.step = "any";
+        input.required = true;
+        input.value = food.servings;
+        input.setAttribute("aria-label", "Servings for " + foodName);
+        row.append(label, input);
+      }
+      list.append(row);
+      return input;
+    });
+  }
+  if (!dialog.open) dialog.showModal();
+  if (mode === "save") nameInput.focus();
+  else (list.querySelector("button") || submit).focus();
+}
+
+function setupSavedNutritionMeals() {
+  const dialog = nutritionEl("nutritionSavedMealDialog");
+  nutritionEl("nutritionSavedMealCancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { if (!dialog.open) savedMealDraft = null; });
+  nutritionEl("nutritionSavedMealForm").addEventListener("submit", event => {
+    event.preventDefault();
+    const draft = savedMealDraft;
+    if (!draft || draft.profile !== getActiveProfile() || draft.date !== getNutritionSelectedDay()) return;
+    const message = nutritionEl("nutritionSavedMealMessage");
+    if (draft.mode === "save") {
+      const field = nutritionEl("nutritionSavedMealName");
+      const name = field.value.trim();
+      if (!name) { message.textContent = "Enter a meal name."; field.focus(); return; }
+      if (savedNutritionMeals().some(meal => meal.name.toLowerCase() === name.toLowerCase())) {
+        message.textContent = "You already have a meal with this name. Choose another name.";
+        field.focus();
+        return;
+      }
+      const foods = draft.foods.filter((food, i) => draft.controls[i].checked);
+      if (!foods.length) { message.textContent = "Choose at least one food."; return; }
+      const existing = Array.isArray(gymPilotData.nutrition.savedMeals) ? gymPilotData.nutrition.savedMeals : [];
+      const meal = {id: crypto.randomUUID(), profile: draft.profile, name, foods};
+      commitNutrition({savedMeals: [...existing, meal]}, name + " saved to My meals.", "nutritionSavedMealMessage");
+    } else if (draft.mode === "use") {
+      const planned = draft.date > getNutritionDay();
+      const entries = draft.foods.map((food, i) => ({
+        ...food, values: {...food.values}, servings: draft.controls[i].valueAsNumber,
+        id: crypto.randomUUID(), kind: "quickMeal", date: draft.date, profile: draft.profile, meal: draft.meal, planned
+      }));
+      if (entries.some(entry => !Number.isFinite(entry.servings) || entry.servings < .001 || entry.servings > 1000)) return;
+      commitNutrition({dailyLogs: [...nutritionEntries(), ...entries]}, draft.name +
+        (planned ? " planned." : " logged."), "nutritionSavedMealMessage");
+    }
+  });
+}
+
 function getNutritionTargets() {
   return gymPilotData.nutrition.targetsByProfile?.[getActiveProfile()] || {};
 }
@@ -4675,6 +5032,8 @@ function renderNutritionMeter(metric, amount, target) {
 }
 
 function closeNutritionEditor() {
+  const savedDialog = nutritionEl("nutritionSavedMealDialog");
+  if (savedDialog.open) savedDialog.close();
   nutritionDraft = null;
   nutritionPickedFoodId = null;
   nutritionEl("nutritionMealForm").hidden = true;
@@ -4719,6 +5078,11 @@ function renderNutritionToday() {
     head.append(title, add);
     section.append(head);
     const saved = entries.filter(entry => entry.meal === meal);
+    const tools = document.createElement("div");
+    tools.className = "gp-nut-entry-actions gp-nut-meal-tools";
+    if (saved.length) tools.append(nutritionMealButton("Save as meal", () => openSavedNutritionMeal("save", meal, saved)));
+    if (savedNutritionMeals().length) tools.append(nutritionMealButton("My meals", () => openSavedNutritionMeal("pick", meal)));
+    if (tools.childElementCount) section.append(tools);
     if (!saved.length) {
       const empty = document.createElement("p");
       empty.textContent = future ? "Nothing planned" : "Nothing logged";
@@ -4769,7 +5133,7 @@ function openNutritionMeal(meal, entry) {
   const planned = entry ? Boolean(entry.planned) : day > getNutritionDay();
   nutritionDraft = {id: entry?.id, meal, profile: getActiveProfile(), date: day, planned};
   nutritionEl("nutritionMealTitle").textContent = (entry ? "Edit " : planned ? "Plan " : "Quick add ") + meal.toLowerCase();
-  nutritionEl("nutritionSaveMeal").textContent = planned ? "Save plan" : "Save meal";
+  nutritionEl("nutritionSaveMeal").textContent = planned ? "Save plan" : entry ? "Save changes" : "Log food";
   nutritionEl("nutritionMealMessage").textContent = "";
   nutritionEl("nutritionStatus").textContent = "";
   nutritionEl("nutritionRemoveMeal").hidden = !entry;
@@ -4808,6 +5172,7 @@ function commitNutrition(change, message, errorId) {
 }
 
 function setupNutritionToday() {
+  setupSavedNutritionMeals();
   const targets = nutritionEl("nutritionTargetForm");
   const meal = nutritionEl("nutritionMealForm");
   nutritionEl("nutritionTargetFields").innerHTML = nutritionInputs(true);
