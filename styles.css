@@ -3071,3 +3071,33 @@ body.gym-light :is(.tab-button, .planner-history-tab):not(.active):hover {
 .gp-nut-editor .gp-nut-food-save { display: flex; gap: .55rem; align-items: center; min-height: 44px; }
 .gp-nut-editor .gp-nut-food-save input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--accent-strong); }
 .gp-nut-editor .gp-nut-food-hint { font-size: .875rem; margin: 0 0 .65rem; }
+
+/* Progress · Meditation */
+.gp-tm { max-width: 40rem; }
+.gp-tm h3,.gp-tm h4 { margin:0; }
+.gp-tm-month { display:grid; grid-template-columns:2.75rem minmax(0,1fr) 2.75rem; align-items:center; text-align:center; gap:.45rem; margin:1rem 0 .55rem; }
+.gp-tm button { color:var(--text); border:1px solid transparent; background:transparent; box-shadow:none; padding:.25rem; border-radius:.55rem; min-height:2.75rem; }
+.gp-tm button:focus-visible { outline:2px solid var(--accent-strong); outline-offset:1px; }
+.gp-tm button:disabled { opacity:.4; cursor:default; }
+.gp-tm-month button { background:var(--accent-soft); color:var(--accent-strong); font-size:1.5rem; line-height:1; }
+.gp-tm-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:.12rem; text-align:center; align-items:center; }
+.gp-tm-grid[aria-hidden] { color:var(--muted); font-size:.875rem; margin-bottom:.2rem; }
+.gp-tm-grid button { display:grid; justify-items:center; align-content:center; gap:.24rem; font-variant-numeric:tabular-nums; font-size:.875rem; }
+.gp-tm-grid button[aria-current] { font-weight:800; }
+.gp-tm-grid button[aria-pressed="true"] { border-color:var(--accent-strong); background:var(--accent-soft); }
+.gp-tm i { display:inline-block; width:.8rem; height:.32rem; border-radius:2rem; background:var(--border); }
+.gp-tm i[data-count="0"] { width:.45rem; height:.16rem; margin:.08rem .175rem; }
+.gp-tm i[data-count="1"] { background:var(--accent-strong); opacity:.38; }
+.gp-tm i[data-count="2"] { background:var(--accent-strong); height:.45rem; }
+.gp-tm-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:.4rem .9rem; font-size:.875rem; color:var(--muted); margin:.8rem 0; }
+.gp-tm-legend span { display:flex; align-items:center; gap:.3rem; }
+.gp-tm-editor { padding:.75rem; border:1px solid var(--border); border-radius:.75rem; }
+.gp-tm-actions,.gp-tm-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; margin-top:.55rem; }
+.gp-tm-actions button { border-color:var(--border); font-size:.875rem; }
+.gp-tm-actions button span { margin-right:.3em; }
+.gp-tm-actions button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent-strong); color:var(--accent-strong); }
+.gp-tm-status { font-size:.875rem; margin:.4rem 0 0; color:var(--muted); }
+.gp-tm-status:empty { display:none; }
+.gp-tm-summary > div { display:grid; padding:.65rem .4rem; border-radius:.6rem; background:var(--accent-soft); text-align:center; }
+.gp-tm-summary strong { font-size:1.4rem; color:var(--accent-strong); }
+.gp-tm-summary span { font-size:.875rem; }

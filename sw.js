@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "gympilot-offline-v6";
+const CACHE_NAME = "gympilot-offline-v7";
 
 const APP_FILES = [
   "./",
