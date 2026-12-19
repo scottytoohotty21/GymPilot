@@ -166,6 +166,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupGarminFitImport();
   setupPbExerciseSearch();
   setupNutritionToday();
+  setupMeditation();
   setupCardioPresets();
   setupSettings();
   setupPlanner();
@@ -239,6 +240,7 @@ function setupTabs() {
 }
 
 function showScreen(screenId) {
+  if (screenId === "progress") renderMeditation();
   if (screenId === "pbs") renderCardioPbs();
   if (screenId === "nutrition") {
     closeNutritionEditor();
@@ -5253,4 +5255,116 @@ function setupNutritionToday() {
       entry.id === id && entry.profile === profile && entry.date === date));
     commitNutrition({dailyLogs}, "Meal entry deleted.", "nutritionMealMessage");
   });
+}
+
+/* Meditation: one 20-minute session per slot, stored with the active profile. */
+const tmMonthLabel = new Intl.DateTimeFormat("en-GB", {month:"long", year:"numeric"});
+const tmDayLabel = new Intl.DateTimeFormat("en-GB", {weekday:"long", day:"numeric", month:"long", year:"numeric"});
+const tmEl = id => document.getElementById(id);
+function tmKey(date) {
+  return [date.getFullYear(), date.getMonth()+1, date.getDate()].map(v => String(v).padStart(2,"0")).join("-");
+}
+function tmDate(key) {
+  const [y,m,d] = key.split("-").map(Number);
+  return new Date(y,m-1,d,12);
+}
+let tmSelected = tmKey(new Date());
+let tmMonth = tmDate(tmSelected);
+let tmProfile;
+function tmRows() {
+  return Array.isArray(gymPilotData.progress.meditation) ? gymPilotData.progress.meditation : [];
+}
+function setupMeditation() {
+  tmEl("tmPrev").addEventListener("click", () => tmChangeMonth(-1));
+  tmEl("tmNext").addEventListener("click", () => tmChangeMonth(1));
+  tmEl("tmMorning").addEventListener("click", () => tmToggle("morning"));
+  tmEl("tmAfternoon").addEventListener("click", () => tmToggle("afternoon"));
+}
+function tmChangeMonth(offset) {
+  tmMonth = new Date(tmMonth.getFullYear(),tmMonth.getMonth()+offset,1,12);
+  const today = tmKey(new Date());
+  tmSelected = today.slice(0,7) === tmKey(tmMonth).slice(0,7) ? today : tmKey(tmMonth);
+  tmEl("tmStatus").textContent = "";
+  renderMeditation();
+}
+function tmToggle(slot) {
+  const profile = getActiveProfile();
+  if (tmProfile !== profile || tmSelected > tmKey(new Date())) return;
+  const oldRows = tmRows();
+  const old = oldRows.find(r => r?.profile === profile && r.date === tmSelected);
+  const entry = {profile,date:tmSelected,morning:!!old?.morning,afternoon:!!old?.afternoon};
+  entry[slot] = !entry[slot];
+  const oldProgress = gymPilotData.progress;
+  const rows = oldRows.filter(r => !(r?.profile === profile && r.date === tmSelected));
+  if (entry.morning || entry.afternoon) rows.push(entry);
+  gymPilotData.progress = {...oldProgress,meditation:rows};
+  try {
+    saveData();
+  } catch {
+    gymPilotData.progress = oldProgress;
+    tmEl("tmStatus").textContent = "Couldn’t save on this device. Try again.";
+    return;
+  }
+  renderMeditation();
+  tmEl("tmStatus").textContent = slot === "morning" ?
+    (entry[slot] ? "Morning session saved." : "Morning session removed.") :
+    (entry[slot] ? "Afternoon session saved." : "Afternoon session removed.");
+}
+function renderMeditation() {
+  const today = tmKey(new Date());
+  const profile = getActiveProfile();
+  if (profile !== tmProfile) {
+    tmProfile = profile;
+    tmSelected = today;
+    tmMonth = tmDate(today);
+    tmEl("tmStatus").textContent = "";
+  }
+  const rows = new Map(tmRows().filter(r => r?.profile === profile).map(r => [r.date,r]));
+  const year = tmMonth.getFullYear(), month = tmMonth.getMonth();
+  const first = new Date(year,month,1,12);
+  const prefix = tmKey(first).slice(0,7);
+  tmEl("tmMonth").textContent = tmMonthLabel.format(first);
+  tmEl("tmNext").disabled = prefix >= today.slice(0,7);
+  const grid = tmEl("tmDays");
+  const focusedDay = document.activeElement?.dataset.tmKey;
+  grid.replaceChildren();
+  for (let i=0; i<(first.getDay()+6)%7; i++) grid.append(document.createElement("span"));
+  let morning = 0, afternoon = 0;
+  for (let d=1; d<=new Date(year,month+1,0).getDate(); d++) {
+    const date = new Date(year,month,d,12), key = tmKey(date);
+    const row = rows.get(key);
+    const am = !!row?.morning, pm = !!row?.afternoon, count = Number(am)+Number(pm);
+    morning += Number(am);
+    afternoon += Number(pm);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.disabled = key > today;
+    button.dataset.tmKey = key;
+    button.setAttribute("aria-label", tmDayLabel.format(date) + ", " +
+      (count === 2 ? "both sessions" : am ? "morning session" : pm ? "afternoon session" : "no sessions"));
+    button.setAttribute("aria-pressed",String(key===tmSelected));
+    if (key === today) button.setAttribute("aria-current","date");
+    const number = document.createElement("span");
+    number.textContent = d;
+    const marker = document.createElement("i");
+    marker.dataset.count = String(count);
+    marker.setAttribute("aria-hidden","true");
+    button.append(number,marker);
+    button.addEventListener("click", () => {
+      tmSelected = key;
+      tmEl("tmStatus").textContent = "";
+      renderMeditation();
+    });
+    grid.append(button);
+    if (key === focusedDay) button.focus({preventScroll:true});
+  }
+  tmEl("tmMorningTotal").textContent = morning;
+  tmEl("tmAfternoonTotal").textContent = afternoon;
+  tmEl("tmDate").textContent = tmSelected === today ? "Today · " + tmDayLabel.format(tmDate(tmSelected)) : tmDayLabel.format(tmDate(tmSelected));
+  const row = rows.get(tmSelected);
+  for (const [id,slot] of [["tmMorning","morning"],["tmAfternoon","afternoon"]]) {
+    const btn = tmEl(id), checked = !!row?.[slot];
+    btn.setAttribute("aria-pressed",String(checked));
+    btn.firstElementChild.textContent = checked ? "✓" : "○";
+  }
 }

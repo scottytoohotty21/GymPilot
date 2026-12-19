@@ -1200,6 +1200,40 @@
 </section>
 
 <section class="screen" id="progress">
+
+  <section class="card gp-tm" aria-labelledby="tmTitle">
+    <div class="section-heading"><div>
+      <h3 id="tmTitle">Meditation</h3>
+      <p>Log a 20-minute TM session. A darker marker means you did both.</p>
+    </div></div>
+    <div class="gp-tm-month">
+      <button type="button" id="tmPrev" aria-label="Previous month">‹</button>
+      <h4 id="tmMonth" aria-live="polite"></h4>
+      <button type="button" id="tmNext" aria-label="Next month">›</button>
+    </div>
+    <div class="gp-tm-grid" aria-hidden="true">
+      <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+    </div>
+    <div class="gp-tm-grid" id="tmDays" role="group" aria-label="Meditation calendar"></div>
+    <div class="gp-tm-legend" aria-label="Calendar key">
+      <span><i data-count="0" aria-hidden="true"></i>None</span>
+      <span><i data-count="1" aria-hidden="true"></i>One session</span>
+      <span><i data-count="2" aria-hidden="true"></i>Both sessions</span>
+    </div>
+    <div class="gp-tm-editor" id="tmEditor">
+      <h4 id="tmDate"></h4>
+      <div class="gp-tm-actions" role="group" aria-labelledby="tmDate">
+        <button type="button" id="tmMorning" aria-pressed="false"><span aria-hidden="true"></span>Morning</button>
+        <button type="button" id="tmAfternoon" aria-pressed="false"><span aria-hidden="true"></span>Afternoon</button>
+      </div>
+      <p id="tmStatus" class="gp-tm-status" role="status"></p>
+    </div>
+    <div class="gp-tm-summary" role="group" aria-label="Totals for this month">
+      <div><strong id="tmMorningTotal">0</strong><span>Morning sessions</span></div>
+      <div><strong id="tmAfternoonTotal">0</strong><span>Afternoon sessions</span></div>
+    </div>
+  </section>
+
   <div class="card">
     <div class="section-heading">
       <div>
