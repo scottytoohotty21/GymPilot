@@ -1201,6 +1201,89 @@
 
 <section class="screen" id="progress">
 
+  <section class="card gp-pm" aria-labelledby="pmTitle">
+    <header class="gp-pm-hero">
+      <span class="gp-pm-eyebrow">12 weeks · Your pace</span>
+      <h3 id="pmTitle">Project Me</h3>
+      <p>Build strength, eat well and make time for TM. See what’s working one week at a time.</p>
+    </header>
+    <details id="pmSetup">
+      <summary>Plan settings</summary>
+      <form id="pmPlanForm" class="gp-pm-form">
+        <label>Start date<input id="pmStart" type="date" required min="2000-01-01" max="2099-12-31"></label>
+        <label>Gym sessions per week<input id="pmGymGoal" type="number" inputmode="numeric" min="1" max="14" required value="4"></label>
+        <button type="submit" class="secondary-button">Save plan</button>
+      </form>
+      <p id="pmStartHint" class="gp-pm-note"></p>
+    </details>
+    <p id="pmStatus" class="gp-pm-note" role="status"></p>
+    <div class="gp-pm-section">
+      <div class="gp-pm-topline"><h4>Your 12 weeks</h4><button type="button" id="pmThisWeek" class="secondary-button">This week</button></div>
+      <div id="pmMap" class="gp-pm-map"></div>
+      <p class="gp-pm-note">Dots, left to right: Gym, Nutrition, Meditation and My habit. A filled dot means something was logged.</p>
+    </div>
+    <div class="gp-pm-section">
+      <div class="gp-pm-topline"><h4 id="pmWeek"></h4><span id="pmRange" class="gp-pm-note"></span></div>
+      <p id="pmFocus" class="gp-pm-focus"></p>
+      <details class="gp-pm-track gp-pm-reflection" id="pmReflection">
+        <summary><strong>Sunday check-in</strong><span id="pmReflectionState">Optional</span></summary>
+        <div class="gp-pm-track-body">
+          <p class="gp-pm-note">Two quick notes for next week. Do this on Sunday or whenever you wrap up your week.</p>
+          <p id="pmCarry" class="gp-pm-carry" hidden></p>
+          <form id="pmReflectionForm">
+            <label>What worked?<textarea id="pmWorked" maxlength="600" rows="2"></textarea></label>
+            <label>What will I change next week?<textarea id="pmNext" maxlength="600" rows="2"></textarea></label>
+            <button type="submit" class="secondary-button">Save check-in</button>
+            <span id="pmReflectionFeedback" class="gp-pm-note" role="status"></span>
+          </form>
+        </div>
+      </details>
+      <div class="gp-pm-grid" aria-label="Weekly trackers">
+        <details class="gp-pm-track"><summary><strong>Gym</strong><span id="pmGym"></span></summary>
+          <div class="gp-pm-track-body">
+            <h5>Planned in your calendar</h5><ul id="pmGymPlanned" class="gp-pm-log-list"></ul>
+            <h5>Completed workouts</h5><ul id="pmGymDone" class="gp-pm-log-list"></ul>
+            <button type="button" class="secondary-button" data-jump-screen="history">Open Planner</button>
+          </div>
+        </details>
+        <details class="gp-pm-track"><summary><strong>Nutrition</strong><span id="pmFoodSummary"></span></summary>
+          <div class="gp-pm-track-body">
+            <h5>Targets and actuals</h5><p id="pmFood" class="gp-pm-note"></p><ul id="pmMacros" class="gp-pm-log-list"></ul>
+            <h5>Meals planned, not yet logged</h5><ul id="pmFoodPlan" class="gp-pm-log-list"></ul>
+            <button type="button" class="secondary-button" data-jump-screen="nutrition">Open Nutrition</button>
+          </div>
+        </details>
+        <details class="gp-pm-track"><summary><strong>Meditation</strong><span id="pmTMSummary"></span></summary>
+          <div class="gp-pm-track-body">
+            <h5>Plan · 20 minutes per session</h5><p class="gp-pm-stat" id="pmTM"></p><p id="pmTMAfter" class="gp-pm-note"></p>
+            <h5>Sessions logged</h5><ul id="pmTMLog" class="gp-pm-log-list"></ul>
+            <button type="button" class="secondary-button" id="pmOpenTM">Open meditation</button>
+          </div>
+        </details>
+        <details class="gp-pm-track"><summary><strong>My habit</strong><span id="pmHabitSummary"></span></summary>
+          <div class="gp-pm-track-body">
+          <h5 id="pmHabitName"></h5><p id="pmHabitCount" class="gp-pm-note"></p>
+          <ul id="pmHabitHistory" class="gp-pm-log-list"></ul>
+          <div id="pmHabitLog"></div>
+          <details id="pmHabitDetails"><summary>Set or change habit</summary>
+            <form id="pmHabitForm" class="gp-pm-form">
+              <label>Habit name<input id="pmHabitLabel" required maxlength="55" placeholder="e.g. Steps or lunchtime walk"></label>
+              <label>How to track it<select id="pmHabitKind"><option value="check">Yes / no</option><option value="number">A number</option></select></label>
+              <div id="pmNumeric" hidden>
+                <label>Daily target<input id="pmHabitTarget" type="number" inputmode="decimal" min="0.001" max="10000000" step="any"></label>
+                <label>Unit<input id="pmHabitUnit" maxlength="15" placeholder="e.g. steps, L"></label>
+              </div>
+              <button type="submit" class="secondary-button">Save habit</button>
+            </form>
+            <p id="pmHabitHint" class="gp-pm-note"></p>
+          </details>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+
   <section class="card gp-tm" aria-labelledby="tmTitle">
     <div class="section-heading"><div>
       <h3 id="tmTitle">Meditation</h3>
