@@ -167,6 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupPbExerciseSearch();
   setupNutritionToday();
   setupMeditation();
+  setupProjectMe();
   setupCardioPresets();
   setupSettings();
   setupPlanner();
@@ -240,7 +241,7 @@ function setupTabs() {
 }
 
 function showScreen(screenId) {
-  if (screenId === "progress") renderMeditation();
+  if (screenId === "progress") { renderMeditation(); renderProjectMe(); }
   if (screenId === "pbs") renderCardioPbs();
   if (screenId === "nutrition") {
     closeNutritionEditor();
@@ -5306,6 +5307,7 @@ function tmToggle(slot) {
     return;
   }
   renderMeditation();
+  renderProjectMe();
   tmEl("tmStatus").textContent = slot === "morning" ?
     (entry[slot] ? "Morning session saved." : "Morning session removed.") :
     (entry[slot] ? "Afternoon session saved." : "Afternoon session removed.");
@@ -5367,4 +5369,376 @@ function renderMeditation() {
     btn.setAttribute("aria-pressed",String(checked));
     btn.firstElementChild.textContent = checked ? "✓" : "○";
   }
+}
+
+/* Project Me uses local diary dates, including weeks that span daylight-saving changes. */
+const pm = id => document.getElementById(id);
+const pmToday = () => tmKey(new Date());
+const pmLabel = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short"});
+const pmLong = new Intl.DateTimeFormat("en-GB",{weekday:"short",day:"numeric",month:"short"});
+const pmPhases = ["Find your rhythm","Build","Review and refine"];
+const pmFocuses = [
+  "Get the four gym sessions into your diary and protect your morning TM.",
+  "Keep it repeatable. See what helps you show up on busy days.",
+  "Give your upper-body lifts steady attention and keep logging the basics.",
+  "Look back at the first four weeks. What’s already easier to repeat?",
+  "Try two or three afternoon TM sessions this week, alongside the morning anchor.",
+  "Build reps or weights gradually. Keep one easy meal handy for busy days.",
+  "Check that your extra habit is useful, not just another box to tick.",
+  "Review what’s changing in strength, waist and energy.",
+  "Keep what works. Try another afternoon TM slot if it fits.",
+  "Notice what made your best weeks easier to repeat.",
+  "Think about the habits you’d want to keep after week twelve.",
+  "Compare where you started with where you are. Keep what’s working."
+];
+let pmWeek = 0, pmProfile, pmDay, pmDetailDay, pmWeekOpen = true, pmSeenToday;
+const pmReflectionDrafts = new Map();
+const pmReflectionKey = plan => JSON.stringify([plan.profile, pmPlus(plan.start,pmWeek*7)]);
+function pmPlus(key, n) { const d = tmDate(key); d.setDate(d.getDate()+n); return tmKey(d); }
+function pmWeekNow(start, today) {
+  for (let i=1;i<12;i++) if (pmPlus(start,7*i)>today) return i-1;
+  return 11;
+}
+function pmPlan() {
+  const saved = gymPilotData.progress.projectMe?.find?.(p => p?.profile === getActiveProfile());
+  return saved || {profile:getActiveProfile(),start:pmToday(),gymGoal:4,habits:[],logs:[]};
+}
+function pmSave(plan) {
+  const old = gymPilotData.progress;
+  const plans = Array.isArray(old.projectMe) ? old.projectMe : [];
+  gymPilotData.progress = {...old,projectMe:[...plans.filter(p=>p?.profile!==plan.profile),plan]};
+  try { saveData(); return true; }
+  catch { gymPilotData.progress = old; pm("pmStatus").textContent = "Couldn’t save on this device."; return false; }
+}
+function pmHabit(plan, week) {
+  return [...plan.habits].reverse().find(h => h.from <= week);
+}
+function pmData(plan, week, today = pmToday()) {
+  const dates = Array.from({length:7},(_,i)=>pmPlus(plan.start,week*7+i));
+  const eligible = new Set(dates.filter(d=>d<=today));
+  const gymDone = gymPilotData.completedWorkouts.filter(w => w && (w.profile || "Scott") === plan.profile &&
+    (!w.activityType || w.activityType === "gym") && eligible.has(w.date));
+  const inWeek = new Set(dates);
+  const gymPlanned = plannedWorkouts.filter(w => w && (w.profile || "Scott") === plan.profile &&
+    (!w.activityType || w.activityType === "gym") && inWeek.has(w.date));
+  const foodPlanned = nutritionEntries().filter(e=>e?.kind==="quickMeal" && e.profile===plan.profile && e.planned && inWeek.has(e.date));
+  const foodByDay = new Map();
+  for (const entry of nutritionEntries()) {
+    if (entry?.kind!=="quickMeal" || entry.profile!==plan.profile || entry.planned || !eligible.has(entry.date)) continue;
+    if (!foodByDay.has(entry.date)) foodByDay.set(entry.date,[]);
+    foodByDay.get(entry.date).push(entry);
+  }
+  const macros = Array.from(foodByDay.values(),entries=>({
+    vals:nutritionTotals(entries), keys:new Set(entries.flatMap(e=>Object.keys(e.values || {}).filter(k=>e.values[k]!=null)))
+  }));
+  const tm = tmRows().filter(r=>r?.profile===plan.profile && eligible.has(r.date));
+  const habit = pmHabit(plan, week);
+  const logs = habit ? plan.logs.filter(l=>l.habit===habit.id && eligible.has(l.date)) : [];
+  const hits = habit?.kind === "number" ? logs.filter(l=>l.value>=habit.target).length : logs.length;
+  return {dates,gym:gymDone.length,gymDone,gymPlanned,foodPlanned,foodByDay,tm,macros,morning:tm.filter(r=>r.morning).length,afternoon:tm.filter(r=>r.afternoon).length,habit,logs,hits};
+}
+function pmNode(tag,text,style) {
+  const n=document.createElement(tag);
+  if (text!=null) n.textContent=text;
+  if (style) n.className=style;
+  return n;
+}
+function setupProjectMe() {
+  pm("pmThisWeek").addEventListener("click",()=>{pmSelectWeek(pmWeekNow(pmPlan().start,pmToday()));});
+  const reflectionForm=pm("pmReflectionForm");
+  reflectionForm.addEventListener("input",()=>{
+    pmReflectionDrafts.set(pmReflectionKey(pmPlan()),{worked:pm("pmWorked").value,next:pm("pmNext").value});
+    pm("pmReflectionFeedback").textContent="";
+  });
+  reflectionForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    const plan=pmPlan(), key=pmPlus(plan.start,pmWeek*7);
+    const worked=pm("pmWorked").value.trim(), next=pm("pmNext").value.trim();
+    const reflections={...plan.reflections};
+    if (worked||next) reflections[key]={worked,next};
+    else delete reflections[key];
+    if (pmSave({...plan,reflections})) {
+      pmReflectionDrafts.delete(pmReflectionKey(plan));
+      pmRenderReflection(pmPlan());
+      pm("pmReflectionFeedback").textContent=worked||next?"Check-in saved.":"Check-in cleared.";
+    } else pm("pmReflectionFeedback").textContent="Couldn’t save on this device.";
+  });
+  pm("pmOpenTM").addEventListener("click",()=>{tmEl("tmTitle").scrollIntoView({block:"start",behavior:"smooth"});});
+  pm("pmPlanForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    const plan=pmPlan(), input=pm("pmStart"), start=plan.logs.length ? plan.start : input.value;
+    const gymGoal=pm("pmGymGoal").valueAsNumber;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)||!Number.isInteger(gymGoal)||gymGoal<1||gymGoal>14) return;
+    if (pmSave({...plan,start,gymGoal})) {
+      pmSelectWeek(pmWeekNow(start,pmToday())); pm("pmSetup").open=false;
+      pm("pmStatus").textContent="Plan saved.";
+      pm("pmSetup").querySelector("summary").focus();
+    }
+  });
+  pm("pmHabitKind").addEventListener("change",pmSetNumeric);
+  pm("pmHabitForm").addEventListener("submit",event=>{
+    event.preventDefault();
+    const plan=pmPlan(), name=pm("pmHabitLabel").value.trim(), kind=pm("pmHabitKind").value;
+    const target=pm("pmHabitTarget").valueAsNumber, unit=pm("pmHabitUnit").value.trim();
+    if (!name || (kind==="number" && (!Number.isFinite(target)||target<=0||target>10000000))) return;
+    if (plan.habits.some(h=>h.from===pmWeek) && pmData(plan,pmWeek).logs.length) {
+      pm("pmHabitHint").textContent="You’ve already logged this habit in this week. Pick a later week to change it."; return;
+    }
+    const active=pmHabit(plan,pmWeek);
+    if (active && pmData(plan,pmWeek).logs.length) {
+      pm("pmHabitHint").textContent="Pick a later week with no logs to change habits."; return;
+    }
+    const h={id:crypto.randomUUID(),name,kind,from:pmWeek,...(kind==="number"?{target,unit}:{})};
+    const habits=[...plan.habits.filter(x=>x.from!==pmWeek),h].sort((a,b)=>a.from-b.from);
+    if (pmSave({...plan,habits})) {renderProjectMe();pm("pmHabitDetails").open=false;pm("pmStatus").textContent="Habit saved from week "+(pmWeek+1)+".";pm("pmHabitDetails").querySelector("summary").focus();}
+  });
+}
+function pmSetNumeric() {
+  const numeric=pm("pmHabitKind").value==="number";
+  pm("pmNumeric").hidden=!numeric;
+  pm("pmHabitTarget").required=numeric;
+}
+function pmLog(entry, value, focus) {
+  const plan=pmPlan(), habit=pmHabit(plan,pmWeek);
+  const day=pmDay;
+  if (!habit || habit.id!==entry.id || !day || day>pmToday() || !pmData(plan,pmWeek).dates.includes(day)) return;
+  if (value!==null && habit.kind==="number" && (!Number.isFinite(value)||value<0||value>10000000)) return;
+  const logs=plan.logs.filter(l=>!(l.date===day && l.habit===habit.id));
+  if (value!==null) logs.push({habit:habit.id,date:day,value});
+  if (pmSave({...plan,logs})) {
+    renderProjectMe();
+    pm("pmStatus").textContent=value===null?"Habit entry removed.":"Habit entry saved.";
+    pm(focus)?.focus();
+  }
+}
+function pmRenderHabit(v) {
+  const {habit,dates,logs,hits}=v, box=pm("pmHabitLog");
+  box.replaceChildren();
+  pm("pmHabitName").textContent=habit?.name || "Pick one habit";
+  pm("pmHabitCount").textContent=habit ? hits+" / 7 days"+(habit.kind==="number"?" reached "+nutritionNumber.format(habit.target)+(habit.unit?" "+habit.unit:""):" checked off") : "Try water, steps or a lunchtime walk.";
+  pm("pmHabitLabel").value=habit?.name || "";
+  pm("pmHabitKind").value=habit?.kind || "check";
+  pm("pmHabitTarget").value=habit?.target ?? "";
+  pm("pmHabitUnit").value=habit?.unit || "";
+  pmSetNumeric();
+  if (!habit) return;
+  const choices=dates.filter(d=>d<=pmToday());
+  if (!choices.length) {box.append(pmNode("p","This week hasn’t started yet.","gp-pm-note"));return;}
+  if (!choices.includes(pmDay)) pmDay=choices.at(-1);
+  const label=pmNode("label","Log for ");
+  const select=pmNode("select");select.id="pmHabitDay";
+  for(const d of choices) {const opt=pmNode("option",pmLong.format(tmDate(d)));opt.value=d;select.append(opt);}
+  select.value=pmDay;
+  select.addEventListener("change",()=>{pmDay=select.value;pmRenderHabit(v);pm("pmHabitDay").focus();});
+  label.append(select);box.append(label);
+  const log=logs.find(l=>l.date===pmDay);
+  if (habit.kind==="check") {
+    const button=pmNode("button",log?"✓ Done":"Mark done","secondary-button");
+    button.type="button";button.id="pmHabitCheck";button.setAttribute("aria-pressed",String(!!log));
+    button.addEventListener("click",()=>pmLog(habit,log?null:1,"pmHabitCheck"));
+    box.append(button);
+  } else {
+    const form=pmNode("form",null,"gp-pm-form"), label=pmNode("label",habit.unit?"Amount ("+habit.unit+")":"Amount");
+    const input=pmNode("input");input.id="pmHabitValue";input.type="number";input.inputMode="decimal";input.required=true;input.min="0";input.max="10000000";input.step="any";input.value=log?.value??"";
+    label.append(input);
+    const save=pmNode("button","Save amount","secondary-button");save.type="submit";
+    form.append(label,save);
+    form.addEventListener("submit",e=>{e.preventDefault(); if(input.validity.valid) pmLog(habit,input.valueAsNumber,"pmHabitValue");});
+    box.append(form);
+    if(log){const remove=pmNode("button","Remove entry","secondary-button");remove.type="button";remove.addEventListener("click",()=>pmLog(habit,null,"pmHabitValue"));box.append(remove);}
+  }
+}
+function pmList(id,rows,label,empty) {
+  const list=pm(id);
+  list.replaceChildren();
+  for(const row of [...rows].sort((a,b)=>a.date.localeCompare(b.date))) {
+    list.append(pmNode("li",pmLong.format(tmDate(row.date))+" · "+label(row)));
+  }
+  if (!rows.length && empty) list.append(pmNode("li",empty,"gp-pm-note"));
+}
+function pmSelectWeek(w, toggle=false) {
+  const today=pmToday(), start=pmPlus(pmPlan().start,w*7);
+  pmWeekOpen=!(toggle && pmWeek===w && pmWeekOpen);
+  pmWeek=w;
+  pmDay=null;
+  pmDetailDay=today>=start && today<=pmPlus(start,6) ? today : null;
+  pm("pmStatus").textContent="";
+  pm("pmReflectionFeedback").textContent="";
+  pm("pmReflection").open=false;
+  renderProjectMe();
+}
+function pmRenderReflection(plan) {
+  const start=pmPlus(plan.start,pmWeek*7);
+  const saved=plan.reflections?.[start];
+  const draft=pmReflectionDrafts.get(pmReflectionKey(plan)) || saved;
+  pm("pmWorked").value=draft?.worked || "";
+  pm("pmNext").value=draft?.next || "";
+  pm("pmReflectionState").textContent=saved?"Saved":"Optional";
+  const carry=pmWeek>0 ? plan.reflections?.[pmPlus(start,-7)]?.next : "";
+  pm("pmCarry").hidden=!carry;
+  pm("pmCarry").textContent=carry?"From last week: "+carry:"";
+}
+function pmDaySummary(day, today, v, plan, targets) {
+  const future=day>today;
+  const planned=v.gymPlanned.filter(w=>w.date===day);
+  const done=v.gymDone.filter(w=>w.date===day);
+  const meals=v.foodByDay.get(day)||[];
+  const mealPlan=v.foodPlanned.filter(e=>e.date===day);
+  const actual=nutritionTotals(meals);
+  const has=key=>meals.some(e=>e.values?.[key]!=null);
+  const session=v.tm.find(r=>r.date===day);
+  const habit=v.habit, log=v.logs.find(l=>l.date===day);
+  const rest=Array.isArray(plan.restDays)&&plan.restDays.includes(day);
+  const plannedName=w=>gymPilotData.routines.find(r=>r?.id===w.routineId)?.name||"Gym workout";
+  const gym=done.length?done.length+" gym done":
+    planned.length?(planned.length===1?plannedName(planned[0])+" planned":planned.length+" gym planned"):
+    rest?"Rest day":future?"No gym planned":"Gym not logged";
+  const metric=(key,label,unit)=>{
+    const goal=Number(targets[key]);
+    return label+" "+(has(key)?nutritionNumber.format(actual[key])+(goal>0?" / "+nutritionNumber.format(goal):"")+" "+unit:
+      goal>0?("target "+nutritionNumber.format(goal)+" "+unit):"not logged");
+  };
+  const food=future?(mealPlan.length?"Meals planned":"No meals planned"):
+    has("protein")?metric("protein","Protein","g"):meals.length?"Food logged":mealPlan.length?"Meals planned":"Food not logged";
+  const tm="TM "+(session?.morning?"✓":"○")+" AM · "+(session?.afternoon?"✓":"○")+" PM";
+  let habitLabel=habit?.name;
+  if(habit) habitLabel+=" "+(habit.kind==="check"?
+    (log?"✓":future?"planned":"not logged"):
+    (log?nutritionNumber.format(log.value)+" / ":"target ")+nutritionNumber.format(habit.target)+(habit.unit?" "+habit.unit:""));
+  return {future,planned,done,meals,mealPlan,actual,has,session,habit,log,rest,gym,food,tm,habitLabel,metric,plannedName};
+}
+function pmRenderDays(v, plan, today) {
+  const region=pmNode("section",null,"gp-pm-days");
+  region.id="pmDays-"+pmWeek;
+  region.setAttribute("aria-label","Week "+(pmWeek+1)+" day by day");
+  region.append(pmNode("h5","Week "+(pmWeek+1)+" · Day by day","gp-pm-days-title"));
+  const targets=getNutritionTargets();
+  for (const day of v.dates) {
+    const d=pmDaySummary(day,today,v,plan,targets);
+    const detail=pmNode("details",null,"gp-pm-track gp-pm-day");
+    detail.open=day===pmDetailDay;
+    if(day===today) detail.classList.add("gp-pm-today");
+    const summary=pmNode("summary");
+    const label=pmNode("strong",pmLong.format(tmDate(day))+(day===today?" · Today":""));
+    const glance=pmNode("div",null,"gp-pm-glance");
+    for(const word of [d.gym,d.food,d.tm,d.habitLabel].filter(Boolean)) glance.append(pmNode("span",word));
+    summary.append(label,glance);
+    detail.append(summary);
+    summary.addEventListener("click",e=>{
+      e.preventDefault();
+      const open=!detail.open;
+      region.querySelectorAll("details[open]").forEach(x=>{x.open=false;});
+      detail.open=open;
+      pmDetailDay=open?day:null;
+    });
+    const body=pmNode("div",null,"gp-pm-track-body gp-pm-day-body");
+    const section=(title,lines)=>{
+      const block=pmNode("div");
+      const list=pmNode("ul");
+      for(const line of lines) list.append(pmNode("li",line));
+      block.append(pmNode("h5",title),list);
+      body.append(block);
+    };
+    section("Gym",[
+      "Plan: "+(d.planned.length?d.planned.map(d.plannedName).join(", "):d.rest?"Rest day":"Nothing scheduled"),
+      d.future?"Logged: Not due yet":"Logged: "+(d.done.length?d.done.map(w=>w.routineName||"Gym workout").join(", "):d.rest?"Rest day":"No workout logged")
+    ]);
+    if(!d.planned.length&&!d.done.length) {
+      const rest=pmNode("button",d.rest?"Unmark rest day":"Mark as rest day","secondary-button gp-pm-rest");
+      rest.type="button";
+      rest.addEventListener("click",()=>{
+        const latest=pmPlan(), days=new Set(Array.isArray(latest.restDays)?latest.restDays:[]);
+        if(days.has(day)) days.delete(day); else days.add(day);
+        if(pmSave({...latest,restDays:[...days]})) {
+          renderProjectMe();
+          pm("pmDays-"+pmWeek)?.querySelector("details[open] .gp-pm-rest")?.focus({preventScroll:true});
+        }
+      });
+      body.lastElementChild.append(rest);
+    }
+    const mealNames=[...new Set(d.mealPlan.map(e=>e.meal||"Meal"))];
+    section("Nutrition",[
+      "Plan: "+(mealNames.length?mealNames.join(", "):"No meals planned"),
+      ...(d.future?["Logged: Not due yet"]:["Logged: "+(d.meals.length?d.meals.length+(d.meals.length===1?" food entry":" food entries"):"No food logged")]),
+      ...nutritionMetrics.filter(([k])=>d.has(k)||Number(targets[k])>0).map(([k,label,unit])=>d.metric(k,label,unit))
+    ]);
+    section("Meditation",["Morning: "+(d.session?.morning?"Done":d.future?"Not due yet":"Not logged"),
+      "Afternoon: "+(d.session?.afternoon?"Done":d.future?"Not due yet":"Not logged")]);
+    if(d.habit) section("My habit",[d.habitLabel]);
+    detail.append(body);
+    region.append(detail);
+  }
+  return region;
+}
+function renderProjectMe() {
+  const plan=pmPlan(), today=pmToday(), thisWeek=pmWeekNow(plan.start,today);
+  if (pmProfile!==plan.profile || pmSeenToday!==today){
+    pmProfile=plan.profile;pmSeenToday=today;pmWeek=thisWeek;pmDay=null;pmWeekOpen=true;pmDetailDay=today;
+    pm("pmStatus").textContent="";pm("pmReflectionFeedback").textContent="";
+    pm("pmReflection").open=false;
+  }
+  pm("pmStart").value=plan.start;
+  pm("pmStart").disabled=plan.logs.length>0;
+  pm("pmStartHint").textContent=plan.logs.length ? "The start date is fixed after your first habit entry." : "Pick any start date. Each week covers seven days from that date.";
+  pm("pmGymGoal").value=plan.gymGoal;
+  const map=pm("pmMap"), focus=document.activeElement?.dataset.pmWeek;
+  map.replaceChildren();
+  const all=Array.from({length:12},(_,w)=>pmData(plan,w,today));
+  for(let phase=0;phase<3;phase++){
+    const row=pmNode("div",null,"gp-pm-phase");
+    row.append(pmNode("h5",pmPhases[phase]));
+    const tiles=pmNode("div",null,"gp-pm-weeks");
+    for(let i=0;i<4;i++){
+      const w=phase*4+i, v=all[w], n=pmNode("button","Week "+(w+1),"gp-pm-week");
+      n.type="button";n.dataset.pmWeek=w;
+      n.setAttribute("aria-expanded",String(w===pmWeek&&pmWeekOpen));
+      if(w===pmWeek&&pmWeekOpen) n.setAttribute("aria-controls","pmDays-"+w);
+      if(w===thisWeek && today>=v.dates[0] && today<=v.dates[6]) n.setAttribute("aria-current","true");
+      const dots=pmNode("span",null,"gp-pm-dots");dots.setAttribute("aria-hidden","true");
+      const lanes=[["gym",v.gym],["nutrition",v.macros.length],["TM",v.morning+v.afternoon],["habit",v.logs.length]];
+      for(const [name,count] of lanes){const dot=pmNode("i");dot.dataset.logged=String(!!count);dots.append(dot);}
+      n.setAttribute("aria-label","Week "+(w+1)+", "+(lanes.filter(x=>x[1]).map(x=>x[0]).join(", ")||"nothing")+" logged");
+      n.append(dots);
+      n.addEventListener("click",()=>pmSelectWeek(w,true));
+      tiles.append(n);
+    }
+    row.append(tiles);
+    if(pmWeekOpen&&Math.floor(pmWeek/4)===phase) row.append(pmRenderDays(all[pmWeek],plan,today));
+    map.append(row);
+  }
+  if(focus!=null) map.querySelector('[data-pm-week="'+focus+'"]')?.focus({preventScroll:true});
+  const v=all[pmWeek];
+  pm("pmWeek").textContent="Week "+(pmWeek+1)+(pmWeek===thisWeek && today>=v.dates[0] && today<=v.dates[6] ? " · This week":"");
+  pm("pmRange").textContent=pmLabel.format(tmDate(v.dates[0]))+" – "+pmLabel.format(tmDate(v.dates[6]));
+  pm("pmFocus").textContent=pmFocuses[pmWeek];
+  pm("pmGym").textContent=v.gym+" / "+plan.gymGoal+" done";
+  pmList("pmGymPlanned",v.gymPlanned,w=>(gymPilotData.routines.find(r=>r?.id===w.routineId)?.name || "Gym workout")+(v.gymDone.some(done=>done.plannedWorkoutId===w.id)?" · completed":""),"No gym sessions scheduled in Planner.");
+  pmList("pmGymDone",v.gymDone,w=>w.routineName || "Gym workout","No completed gym workouts this week.");
+  pm("pmFoodSummary").textContent=v.macros.length===1?"1 day logged":v.macros.length+" days logged";
+  const meals=[...new Map(v.foodPlanned.map(e=>[e.date+"|"+e.meal,e])).values()];
+  pmList("pmFoodPlan",meals,e=>e.meal||"Meal","No meals planned this week.");
+  pm("pmFood").textContent=v.macros.length ? v.macros.length+" "+(v.macros.length===1?"day":"days")+" logged · planned meals excluded" : "No eaten meals logged for this week.";
+  const targets=getNutritionTargets(), list=pm("pmMacros");
+  list.replaceChildren();
+  for(const [key,label,unit] of nutritionMetrics){
+    const rows=v.macros.filter(r=>r.keys.has(key)), target=Number(targets[key]);
+    if (!rows.length && !(target>0)) continue;
+    const avg=rows.length?nutritionNumber.format(rows.reduce((a,b)=>a+b.vals[key],0)/rows.length):"";
+    let line=label+": "+(rows.length?avg+" "+unit+" / day average":"no entries");
+    if(target>0){
+      line+=" · target "+nutritionNumber.format(target)+" "+unit;
+      if(key==="protein"&&rows.length) line+=" · "+rows.filter(r=>r.vals[key]+1e-8>=target).length+"/"+rows.length+" logged days met";
+    }
+    list.append(pmNode("li",line));
+  }
+  pm("pmTM").textContent="Morning "+v.morning+" / 7";
+  pm("pmTMSummary").textContent=v.morning+" AM · "+v.afternoon+" PM";
+  pmList("pmTMLog",v.tm.filter(r=>r.morning||r.afternoon),r=>r.morning&&r.afternoon?"Morning + afternoon":r.morning?"Morning":"Afternoon","No TM sessions logged this week.");
+  pm("pmHabitSummary").textContent=v.habit?v.hits+" / 7 days":"Not set";
+  pmList("pmHabitHistory",v.logs,l=>v.habit.kind==="check"?"Done":nutritionNumber.format(l.value)+(v.habit.unit?" "+v.habit.unit:""),v.habit?"No habit entries this week.":"");
+  const goal=pmWeek>=4?3:null;
+  pm("pmTMAfter").textContent="Afternoon "+v.afternoon+(goal?" / "+goal+" · starting aim":" · bonus for now");
+  pm("pmHabitHint").textContent="Changes start in week "+(pmWeek+1)+". Keep earlier weeks as they were.";
+  pmRenderHabit(v);
+  pmRenderReflection(plan);
 }
