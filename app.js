@@ -168,6 +168,7 @@ document.addEventListener("DOMContentLoaded", () => {
   setupNutritionToday();
   setupMeditation();
   setupProjectMe();
+  setupRenpho();
   setupCardioPresets();
   setupSettings();
   setupPlanner();
@@ -241,7 +242,7 @@ function setupTabs() {
 }
 
 function showScreen(screenId) {
-  if (screenId === "progress") { renderMeditation(); renderProjectMe(); }
+  if (screenId === "progress") { renderMeditation(); renderProjectMe(); renderRenpho(); }
   if (screenId === "pbs") renderCardioPbs();
   if (screenId === "nutrition") {
     closeNutritionEditor();
@@ -5741,4 +5742,196 @@ function renderProjectMe() {
   pm("pmHabitHint").textContent="Changes start in week "+(pmWeek+1)+". Keep earlier weeks as they were.";
   pmRenderHabit(v);
   pmRenderReflection(plan);
+  renderRenphoProject(plan);
+}
+
+/* RENPHO CSV: browser-local, opt-in import. */
+const rp = id => document.getElementById(id);
+const rpMetrics = [
+  ["weight","Weight(kg)","Weight","kg"],["fat","Body Fat Percentage(%)","Body fat","%"],
+  ["muscle","Muscle Mass(kg)","Muscle mass","kg"],["visceral","Visceral Fat","Visceral fat",""],
+  ["bmi","BMI","BMI",""],["fatMass","Body Fat Mass(kg)","Fat mass","kg"],
+  ["musclePct","Muscle Percentage(%)","Muscle","%"],
+  ["skeletalPct","Skeletal Muscle Percentage(%)","Skeletal muscle","%"],
+  ["skeletalMass","Skeletal Muscle Mass(kg)","Skeletal muscle mass","kg"],
+  ["bonePct","Bone Percentage(%)","Bone","%"],["boneMass","Bone Mass(kg)","Bone mass","kg"],
+  ["proteinPct","Protein Percentage(%)","Protein","%"],["proteinMass","Protein Mass(kg)","Protein mass","kg"],
+  ["waterPct","Body Water Percentage(%)","Body water","%"],["waterMass","Body Water Mass(kg)","Water mass","kg"],
+  ["fatFree","Fat-Free Mass(kg)","Fat-free mass","kg"],["subcutaneous","Subcutaneous Fat(%)","Subcutaneous fat","%"],
+  ["bmr","BMR(kcal)","BMR","kcal"],["age","Metabolic Age","Metabolic age",""],["whr","WHR (Waist-to-Hip Ratio)","Waist-to-hip ratio",""]
+];
+const rpNumber = new Intl.NumberFormat("en-GB",{maximumFractionDigits:2});
+const rpDateLabel = key => new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric"}).format(tmDate(key));
+let rpPending=null, rpExample=false, rpLastProfile=null;
+function parseRenphoCSV(text) {
+  const input=String(text).replace(/^\uFEFF/,"");
+  if(input.length>5_000_000) throw Error("Choose a CSV smaller than 5 MB.");
+  let row=[],cell="",quoted=false,closed=false;
+  const rows=[];
+  const endCell=()=>{row.push(cell);cell="";closed=false;};
+  const endRow=()=>{endCell();if(row.some(v=>v.trim()!==""))rows.push(row);row=[];};
+  for(let i=0;i<input.length;i++){
+    const c=input[i];
+    if(quoted){if(c==='"'){if(input[i+1]==='"'){cell+='"';i++;}else{quoted=false;closed=true;}}else cell+=c;}
+    else if(c==="," ){endCell();}
+    else if(c==="\n"||c==="\r"){if(c==="\r"&&input[i+1]==="\n")i++;endRow();}
+    else if(c==='"'&&!cell&&!closed){quoted=true;}
+    else if(closed&&c.trim()===""){}
+    else if(c==='"'||closed)throw Error("The CSV contains an invalid quoted field.");
+    else cell+=c;
+  }
+  if(quoted) throw Error("The CSV contains an unfinished quoted field.");
+  if(cell||row.length)endRow();
+  if(!rows.length)throw Error("The CSV is empty.");
+  const norm=s=>s.trim().toLowerCase().replace(/\s+/g,"");
+  const headers=rows.shift().map(norm);
+  const dateI=headers.indexOf("date"),timeI=headers.indexOf("time");
+  const cols=rpMetrics.map(([key,h])=>[key,headers.indexOf(norm(h))]).filter(([,i])=>i>=0);
+  if(dateI<0 || timeI<0 || !cols.some(([k])=>k==="weight")) throw Error("This doesn’t look like a RENPHO export in kilograms. Date, Time and Weight(kg) are required.");
+  let invalid=0; const records=[];
+  for(const cells of rows){
+    if(cells.length!==headers.length){invalid++;continue;}
+    const d=(cells[dateI]||"").trim().match(/^(\d{4})[.\/-](\d{1,2})[.\/-](\d{1,2})$/);
+    const t=(cells[timeI]||"").trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if(!d||!t){invalid++;continue;}
+    const y=+d[1],m=+d[2],day=+d[3],hh=+t[1],mi=+t[2],ss=+(t[3]||0);
+    const date=new Date(y,m-1,day,12);
+    if(y<1900||y>2100||date.getFullYear()!==y||date.getMonth()!==m-1||date.getDate()!==day||hh>23||mi>59||ss>59){invalid++;continue;}
+    const values={};
+    for(const [key,i] of cols){const raw=(cells[i]||"").trim().replace(",",".");
+      if(/^\d+(?:\.\d+)?$/.test(raw)){const n=Number(raw);if(Number.isFinite(n))values[key]=n;}}
+    if(!(values.weight>0)){invalid++;continue;}
+    records.push({date:tmKey(date),time:[hh,mi,ss].map(n=>String(n).padStart(2,"0")).join(":"),values});
+  }
+  return {records,invalid};
+}
+function rpRows(profile=getActiveProfile()){
+  const rows=gymPilotData.progress.renpho;
+  return (Array.isArray(rows)?rows:[]).filter(r=>r?.profile===profile&&r.date&&r.time&&r.values)
+    .sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+}
+function renphoMerge(existing, incoming, profile){
+  const key=r=>r.date+"T"+r.time;
+  const prev=new Map(existing.filter(r=>r.profile===profile).map(r=>[key(r),r]));
+  const additions=[];let duplicates=0, conflicts=0;
+  for(const record of incoming){
+    const found=prev.get(key(record));
+    if(found){
+      const ks=new Set([...Object.keys(found.values),...Object.keys(record.values)]);
+      if([...ks].every(k=>found.values[k]===record.values[k]))duplicates++;else conflicts++;
+      continue;
+    }
+    const r={...record,profile,values:{...record.values}};
+    prev.set(key(r),r);additions.push(r);
+  }
+  return {additions,duplicates,conflicts};
+}
+function rpSave(rows){
+  const before=gymPilotData.progress;
+  gymPilotData.progress={...before,renpho:rows};
+  try{saveData();return true;}
+  catch{gymPilotData.progress=before;rp("rpStatus").textContent="Couldn’t save readings on this device.";return false;}
+}
+function rpReviewFile(text, profile){
+  const parsed=parseRenphoCSV(text);
+  const merged=renphoMerge(rpRows(profile),parsed.records,profile);
+  rpPending={...parsed,profile};
+  rp("rpReview").hidden=false;
+  rp("rpReviewHeading").textContent="Review import for "+profile;
+  rp("rpReviewText").textContent=merged.additions.length+" new · "+merged.duplicates+" duplicates · "+merged.conflicts+" conflicting timestamps kept unchanged · "+parsed.invalid+" invalid rows skipped.";
+  rp("rpImport").disabled=merged.additions.length===0;
+}
+function rpCancelReview(){rpPending=null;rp("rpReview").hidden=true;rp("rpFile").value="";}
+function setupRenpho(){
+  if(!rp("rpFile") || !rp("rpMetric")) return; // Older cached shell may not contain the new card.
+  for(const [key,,label,unit] of rpMetrics){
+    const option=pmNode("option",label+(unit?" ("+unit+")":""));option.value=key;rp("rpMetric").append(option);
+  }
+  rp("rpFile").addEventListener("change",async e=>{
+    const file=e.target.files?.[0], profile=getActiveProfile();
+    if(!file)return;
+    rpCancelReview();rpExample=false;rp("rpStatus").textContent="";
+    try{if(file.size>5_000_000)throw Error("Choose a CSV smaller than 5 MB.");const text=await file.text();
+      if(profile!==getActiveProfile())throw Error("Profile changed. Select the file again.");rpReviewFile(text,profile);}
+    catch(err){rp("rpStatus").textContent=err.message||"Could not read the CSV.";}
+    renderRenpho();
+  });
+  rp("rpImport").addEventListener("click",()=>{
+    if(!rpPending||rpPending.profile!==getActiveProfile()){rpCancelReview();return;}
+    const existing=Array.isArray(gymPilotData.progress.renpho)?gymPilotData.progress.renpho:[];
+    const m=renphoMerge(existing,rpPending.records,rpPending.profile);
+    if(m.additions.length&&rpSave([...existing,...m.additions])){
+      rpCancelReview();rp("rpStatus").textContent=m.additions.length+" readings imported. Existing readings unchanged.";
+      renderRenpho();renderRenphoProject(pmPlan());
+    }
+  });
+  rp("rpCancel").addEventListener("click",rpCancelReview);
+  rp("rpDemo").addEventListener("click",()=>{rpCancelReview();rpExample=true;rp("rpStatus").textContent="";renderRenpho();});
+  rp("rpCloseDemo").addEventListener("click",()=>{rpExample=false;renderRenpho();});
+  for(const id of ["rpMetric","rpRange"])rp(id).addEventListener("change",renderRenpho);
+  rp("rpDelete").addEventListener("click",()=>{rp("rpDeleteConfirm").hidden=false;});
+  rp("rpDeleteNo").addEventListener("click",()=>{rp("rpDeleteConfirm").hidden=true;});
+  rp("rpDeleteYes").addEventListener("click",()=>{
+    const rows=Array.isArray(gymPilotData.progress.renpho)?gymPilotData.progress.renpho:[];
+    if(rpSave(rows.filter(r=>r.profile!==getActiveProfile()))){rp("rpDeleteConfirm").hidden=true;rp("rpStatus").textContent="Imported readings removed for this profile.";renderRenpho();renderRenphoProject(pmPlan());}
+  });
+}
+function rpDemoRows(){
+  return ["2026-11-10","2026-11-17","2026-11-24","2026-12-01","2026-12-08"].map((date,i)=>({
+    date,time:"07:00:00",values:{weight:[72.8,72.6,72.9,72.3,72.1][i],fat:[22.1,22,21.8,21.6,21.5][i],
+      muscle:[53.1,53.2,53,53.4,53.5][i],visceral:7,bmi:24.1,waterPct:54+i*.08,bmr:1560+i,age:42,proteinPct:17.4}
+  }));
+}
+function rpFormat(n,unit=""){return rpNumber.format(n)+(unit==="%"?"%":unit?" "+unit:"");}
+function rpDelta(n,unit){return (n>0?"+":"")+rpFormat(n,unit);}
+function rpSvg(tag,attrs){const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));return e;}
+function rpChart(rows,key,metric){
+  const graph=rp("rpGraph");graph.replaceChildren();
+  const points=rows.filter(r=>Number.isFinite(r.values[key]));
+  if(!points.length){graph.append(pmNode("p","No readings for this measurement in the selected period.","gp-rp-note"));return;}
+  const vs=points.map(r=>r.values[key]), first=vs[0], last=vs.at(-1), unit=metric[3];
+  const top=pmNode("p",rpFormat(last,unit)+(points.length>1?" · "+rpDelta(last-first,unit)+" over period":" · 1 reading"),"gp-rp-chart-stat");
+  graph.append(top);
+  const low=Math.min(...vs), high=Math.max(...vs), pad=Math.max((high-low)*.1,.01), min=low-pad,max=high+pad;
+  const ts=points.map(r=>new Date(r.date+"T"+r.time).getTime()), span=ts.at(-1)-ts[0];
+  const xy=points.map((r,i)=>[18+(span?((ts[i]-ts[0])/span)*264:132),94-(vs[i]-min)/(max-min)*80]);
+  const svg=rpSvg("svg",{viewBox:"0 0 300 110",role:"img","aria-label":metric[2]+" trend from "+rpDateLabel(points[0].date)+" to "+rpDateLabel(points.at(-1).date)});
+  for(const y of [14,54,94])svg.append(rpSvg("line",{x1:18,x2:282,y1:y,y2:y,stroke:"var(--border)","stroke-width":1}));
+  if(xy.length>1)svg.append(rpSvg("polyline",{points:xy.map(p=>p.join(",")).join(" "),fill:"none",stroke:"var(--accent-strong)","stroke-width":2.5,"stroke-linecap":"round","stroke-linejoin":"round"}));
+  svg.append(rpSvg("circle",{cx:xy.at(-1)[0],cy:xy.at(-1)[1],r:4,fill:"var(--accent-strong)"}));graph.append(svg);
+  const dates=pmNode("div",null,"gp-rp-dates");dates.append(pmNode("span",rpDateLabel(points[0].date)),pmNode("span",rpDateLabel(points.at(-1).date)));graph.append(dates);
+}
+function renderRenpho(){
+  if(!rp("rpFile") || !rp("rpMetric")) return;
+  const profile=getActiveProfile();
+  if(profile!==rpLastProfile){rpLastProfile=profile;rpExample=false;rpCancelReview();rp("rpDeleteConfirm").hidden=true;rp("rpStatus").textContent="";}
+  rp("rpProfile").textContent=profile;
+  const rows=rpExample?rpDemoRows():rpRows(profile), last=rows.at(-1);
+  rp("rpDemoBanner").hidden=!rpExample;rp("rpManage").hidden=rpExample;
+  rp("rpContent").hidden=!last;rp("rpEmpty").hidden=!!last;
+  if(!last)return;
+  rp("rpDate").textContent="Latest reading · "+rpDateLabel(last.date)+" · "+rows.length+" reading"+(rows.length===1?"":"s");
+  const range=rp("rpRange").value;
+  const subset=rows.filter(r=>range==="all"||r.date>=pmPlus(last.date,-Number(range)+1));
+  const list=rp("rpCards");list.replaceChildren();
+  for(const [key,,label,unit] of rpMetrics.slice(0,4)){
+    const available=rows.filter(r=>Number.isFinite(r.values[key]));
+    const current=available.at(-1), previous=available.at(-2);
+    const box=pmNode("div",null,"gp-rp-tile");box.append(pmNode("span",label),pmNode("strong",current?rpFormat(current.values[key],unit):"–"));
+    if(current&&previous)box.append(pmNode("small",rpDelta(current.values[key]-previous.values[key],unit)+" since previous"));
+    list.append(box);
+  }
+  const metric=rpMetrics.find(m=>m[0]===rp("rpMetric").value)||rpMetrics[0];rpChart(subset,metric[0],metric);
+  const all=rp("rpAll");all.replaceChildren();
+  for(const [key,,label,unit] of rpMetrics){if(!Number.isFinite(last.values[key]))continue;all.append(pmNode("dt",label),pmNode("dd",rpFormat(last.values[key],unit)));}
+  const hist=rp("rpHistory");hist.replaceChildren();
+  for(const r of [...subset].reverse().slice(0,100)){hist.append(pmNode("li",rpDateLabel(r.date)+" · "+r.time.slice(0,5)+" · "+rpFormat(r.values.weight,"kg")));}
+  if(subset.length>100)hist.append(pmNode("li","Most recent 100 shown. Chart uses all readings in this period."));
+}
+function renderRenphoProject(plan){
+  const out=rp("rpProject");if(!out)return;
+  const data=rpRows(plan.profile).filter(r=>r.date>=plan.start&&r.date<=pmPlus(plan.start,83)&&r.date<=pmToday());
+  const summaries=[];
+  for(const [key,,label,unit] of rpMetrics.slice(0,4)){const entries=data.filter(r=>Number.isFinite(r.values[key]));if(entries.length>=2)summaries.push(label+" "+rpDelta(entries.at(-1).values[key]-entries[0].values[key],unit));}
+  out.hidden=!summaries.length;out.textContent=summaries.length?"RENPHO · recorded change within this 12-week plan: "+summaries.join(" · "):"";
 }

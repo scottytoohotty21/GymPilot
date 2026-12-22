@@ -3182,3 +3182,37 @@ body.gym-light .gp-pm .gp-pm-week[aria-expanded="true"] { background:var(--accen
 .gp-pm #pmReflectionForm label { display:grid; gap:.24rem; font-weight:650; }
 .gp-pm #pmReflectionForm textarea { box-sizing:border-box; width:100%; min-width:0; min-height:3.5rem; background:var(--surface,#fff); color:var(--text); border:1px solid var(--accent-border); border-radius:.5rem; padding:.5rem; font:inherit; resize:vertical; }
 .gp-pm #pmReflectionForm button { justify-self:start; }
+
+/* RENPHO trends, scoped to the new card. */
+.gp-rp { max-width:52rem; padding:clamp(.8rem,3vw,1.4rem); }
+.gp-rp h3,.gp-rp p {margin:0}
+.gp-rp h3 {font-size:clamp(1.6rem,5vw,2.2rem);margin:.15rem 0 .3rem;}
+.gp-rp-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:.5rem}
+.gp-rp-eyebrow,.gp-rp-pill {font-size:.85rem;font-weight:700;color:var(--accent-strong);}
+.gp-rp-pill {background:var(--accent-soft);padding:.4rem .6rem;border-radius:1rem;}
+.gp-rp-actions {display:flex;flex-wrap:wrap;gap:.5rem;margin:.7rem 0;align-items:center}
+.gp-rp-upload {display:inline-flex;align-items:center;justify-content:center;position:relative;overflow:hidden;min-height:2.8rem;border-radius:.65rem;padding:.35rem .7rem;background:var(--accent-strong);color:white;font-weight:700;cursor:pointer;}
+.gp-rp-upload input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.gp-rp-upload:focus-within {outline:2px solid var(--accent-strong);outline-offset:3px}
+.gp-rp button {min-height:2.7rem;max-width:100%;white-space:normal;}
+.gp-rp .gp-rp-note {font-size:.875rem;color:var(--muted);margin:.5rem 0;}
+.gp-rp .gp-rp-note:empty {display:none;}
+.gp-rp-review:not([hidden]) {display:block;background:var(--accent-soft);color:var(--text);border-radius:.65rem;padding:.65rem;margin:.6rem 0;overflow-wrap:anywhere;}
+.gp-rp #rpEmpty:not([hidden]) {padding:1rem;background:var(--accent-soft);border-radius:.6rem;}
+.gp-rp-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;}
+.gp-rp-tile {display:grid;gap:.25rem;align-content:start;background:var(--accent-soft);padding:.65rem;border-radius:.7rem;min-width:0;}
+.gp-rp-tile strong {font-size:clamp(1.25rem,4vw,1.6rem);color:var(--accent-strong);overflow-wrap:anywhere}
+.gp-rp-tile small {color:var(--muted)}
+.gp-rp-chart-head {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.8rem 0;}
+.gp-rp label:not(.gp-rp-upload) {display:grid;gap:.2rem;min-width:0;}
+.gp-rp select {min-width:0;max-width:100%;width:100%;font-size:1rem}
+.gp-rp #rpGraph {border:1px solid var(--border);padding:.6rem;border-radius:.65rem}
+.gp-rp #rpGraph svg {display:block;width:100%;height:auto;max-height:12rem}
+.gp-rp-chart-stat {font-weight:700;color:var(--accent-strong)}
+.gp-rp-dates {display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted);gap:.3rem;}
+.gp-rp-detail {border:1px solid var(--border);padding:.65rem;border-radius:.6rem;margin-top:.65rem}
+.gp-rp-detail summary {font-weight:700;cursor:pointer}
+.gp-rp-detail dl {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .65rem;margin:.6rem 0;}
+.gp-rp-detail dd {margin:0;color:var(--accent-strong)}
+.gp-rp-detail ul {margin: .6rem 0;padding-left:1.2rem;max-height:15rem;overflow-y:auto}
+.gp-rp #rpManage {margin-top:.6rem}
