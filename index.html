@@ -1201,6 +1201,41 @@
 
 <section class="screen" id="progress">
 
+  <section class="card gp-rp" aria-labelledby="rpTitle">
+    <div class="gp-rp-heading">
+      <div><span class="gp-rp-eyebrow">Body composition · RENPHO</span><h3 id="rpTitle">Your trends</h3>
+      <p>Import your scale readings and see changes over time.</p></div>
+      <span id="rpProfile" class="gp-rp-pill"></span>
+    </div>
+    <div class="gp-rp-actions">
+      <label class="gp-rp-upload">Import RENPHO CSV<input id="rpFile" type="file" accept=".csv,text/csv,application/octet-stream"></label>
+      <button type="button" id="rpDemo" class="secondary-button">Preview example</button>
+    </div>
+    <p class="gp-rp-note">Choose an export for the selected profile only. Files are read on this device, not uploaded.</p>
+    <div id="rpReview" hidden class="gp-rp-review">
+      <strong id="rpReviewHeading"></strong><p id="rpReviewText"></p>
+      <div class="gp-rp-actions"><button id="rpImport" type="button" class="secondary-button">Import readings</button>
+      <button id="rpCancel" type="button" class="secondary-button">Cancel</button></div>
+    </div>
+    <p id="rpStatus" role="status" class="gp-rp-note"></p>
+    <div id="rpDemoBanner" class="gp-rp-review" hidden>Example data only · not saved <button type="button" id="rpCloseDemo" class="secondary-button">Close example</button></div>
+    <div id="rpEmpty">No scale readings yet. Import your RENPHO CSV or preview the example.</div>
+    <div id="rpContent" hidden>
+      <p id="rpDate" class="gp-rp-note"></p>
+      <div id="rpCards" class="gp-rp-cards"></div>
+      <div class="gp-rp-chart-head"><label>Trend<select id="rpMetric"></select></label>
+        <label>Period<select id="rpRange"><option value="30">30 days</option><option value="84">12 weeks</option><option value="all">All readings</option></select></label></div>
+      <div id="rpGraph"></div>
+      <details class="gp-rp-detail"><summary>All latest measurements</summary><dl id="rpAll"></dl></details>
+      <details class="gp-rp-detail"><summary>Reading history</summary><ul id="rpHistory"></ul></details>
+      <p class="gp-rp-note">Body composition and metabolic age are scale estimates; compare longer-term trends, not individual changes.</p>
+      <div id="rpManage"><button class="secondary-button" type="button" id="rpDelete">Delete imported readings</button>
+        <div id="rpDeleteConfirm" hidden><p>Remove all imported RENPHO readings for this profile only?</p><button type="button" id="rpDeleteYes" class="secondary-button">Yes, delete readings</button><button type="button" id="rpDeleteNo" class="secondary-button">Cancel</button></div>
+      </div>
+    </div>
+  </section>
+
+
   <section class="card gp-pm" aria-labelledby="pmTitle">
     <header class="gp-pm-hero">
       <span class="gp-pm-eyebrow">12 weeks · Your pace</span>
@@ -1224,7 +1259,7 @@
     </div>
     <div class="gp-pm-section">
       <div class="gp-pm-topline"><h4 id="pmWeek"></h4><span id="pmRange" class="gp-pm-note"></span></div>
-      <p id="pmFocus" class="gp-pm-focus"></p>
+      <p id="pmFocus" class="gp-pm-focus"></p><p id="rpProject" class="gp-rp-review" hidden></p>
       <details class="gp-pm-track gp-pm-reflection" id="pmReflection">
         <summary><strong>Sunday check-in</strong><span id="pmReflectionState">Optional</span></summary>
         <div class="gp-pm-track-body">
