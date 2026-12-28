@@ -316,6 +316,7 @@ function setupSettings() {
   const activeProfileSelect = document.getElementById("activeProfileSelect");
   const scottThemeSelect = document.getElementById("scottThemeSelect");
   const laurieThemeSelect = document.getElementById("laurieThemeSelect");
+  const thirdThemeSelect = document.getElementById("thirdThemeSelect");
   const exportBackupBtn = document.getElementById("exportBackupBtn");
 
 if (exportBackupBtn) {
@@ -375,12 +376,18 @@ if (restoreBackupFile) {
       updateProfileTheme("Laurie", laurieThemeSelect.value);
     });
   }
+  if (thirdThemeSelect) {
+    thirdThemeSelect.addEventListener("change", () => {
+      updateProfileTheme("Profile 3", thirdThemeSelect.value);
+    });
+  }
 }
 
 function renderSettings() {
   const activeProfileSelect = document.getElementById("activeProfileSelect");
   const scottThemeSelect = document.getElementById("scottThemeSelect");
   const laurieThemeSelect = document.getElementById("laurieThemeSelect");
+  const thirdThemeSelect = document.getElementById("thirdThemeSelect");
   const settingsSummary = document.getElementById("settingsSummary");
 
   const activeProfile = getActiveProfile();
@@ -399,8 +406,12 @@ function renderSettings() {
     laurieThemeSelect.value = laurieProfile.theme;
   }
 
+  if (thirdThemeSelect) {
+    thirdThemeSelect.value = getProfileByName("Profile 3").theme;
+  }
+
   if (settingsSummary) {
-    settingsSummary.textContent = `Training as ${activeProfile}. Theme: ${themeLabel(getActiveTheme())}.`;
+    settingsSummary.textContent = `Training as ${profileLabel(activeProfile)}. Theme: ${themeLabel(getActiveTheme())}.`;
   }
 }
 
@@ -472,8 +483,14 @@ function themeLabel(theme) {
   return "Blue";
 }
 
-function profileLabel(profile) {
+// Stable storage identities: never migrate or swap records when changing labels.
+function profileKey(profile) {
   return profile || "Scott";
+}
+
+function profileLabel(profile) {
+  const key = profileKey(profile);
+  return key === "Scott" ? "Test" : key === "Profile 3" ? "Scott" : key;
 }
 /* ---------------------------
    Dashboard
@@ -487,7 +504,7 @@ const latestPbSummary = document.getElementById("latestPbSummary");
   const workouts = gymPilotData.completedWorkouts || [];
   const personalBests = gymPilotData.personalBests || [];
   if (dashboardIntro) {
-  dashboardIntro.textContent = `Training as ${getActiveProfile()}. Choose a routine in Workout Mode to begin.`;
+  dashboardIntro.textContent = `Training as ${profileLabel(getActiveProfile())}. Choose a routine in Workout Mode to begin.`;
 }
 
   if (lastWorkoutSummary) {
@@ -3829,7 +3846,7 @@ function checkForPersonalBests(workout) {
 function createPersonalBestRecord({ exercise, workout, type, label, value, displayValue }) {
   return {
     id: crypto.randomUUID(),
-    profile: profileLabel(workout.profile),
+    profile: profileKey(workout.profile),
 unit: getExerciseWorkoutUnit(exercise),
 exerciseId: exercise.exerciseId,
 exerciseName: exercise.name,
@@ -3846,12 +3863,12 @@ routineId: workout.routineId,
 }
 
 function getCurrentBestValue(exerciseId, type, profile, unit) {
-  const activeProfile = profileLabel(profile);
+  const activeProfile = profileKey(profile);
   const activeUnit = unit || "kg";
 
   const matchingBest = (gymPilotData.personalBests || [])
     .filter((pb) => {
-      const pbProfile = profileLabel(pb.profile);
+      const pbProfile = profileKey(pb.profile);
       const pbUnit = pb.unit || "kg";
 
       return (
@@ -5053,7 +5070,7 @@ function renderNutritionToday() {
   const targets = getNutritionTargets();
   const totals = nutritionTotals(future ? entries : entries.filter(entry => !entry.planned));
   nutritionEl("nutritionDayHeading").textContent = future ? "Nutrition · Plan" : day === today ? "Nutrition · Today" : "Nutrition · Diary";
-  nutritionEl("nutritionTodayDate").textContent = getActiveProfile() + " · " + nutritionDateLabel.format(parseNutritionDate(day));
+  nutritionEl("nutritionTodayDate").textContent = profileLabel(getActiveProfile()) + " · " + nutritionDateLabel.format(parseNutritionDate(day));
   nutritionEl("nutritionDate").textContent = nutritionDateLabel.format(parseNutritionDate(day));
   nutritionEl("nutritionPrevious").disabled = day === nutritionMinDate;
   nutritionEl("nutritionNext").disabled = day === nutritionMaxDate;
@@ -5837,7 +5854,7 @@ function rpReviewFile(text, profile){
   const merged=renphoMerge(rpRows(profile),parsed.records,profile);
   rpPending={...parsed,profile};
   rp("rpReview").hidden=false;
-  rp("rpReviewHeading").textContent="Review import for "+profile;
+  rp("rpReviewHeading").textContent="Review import for "+profileLabel(profile);
   rp("rpReviewText").textContent=merged.additions.length+" new · "+merged.duplicates+" duplicates · "+merged.conflicts+" conflicting timestamps kept unchanged · "+parsed.invalid+" invalid rows skipped.";
   rp("rpImport").disabled=merged.additions.length===0;
 }
@@ -5905,7 +5922,7 @@ function renderRenpho(){
   if(!rp("rpFile") || !rp("rpMetric")) return;
   const profile=getActiveProfile();
   if(profile!==rpLastProfile){rpLastProfile=profile;rpExample=false;rpCancelReview();rp("rpDeleteConfirm").hidden=true;rp("rpStatus").textContent="";}
-  rp("rpProfile").textContent=profile;
+  rp("rpProfile").textContent=profileLabel(profile);
   const rows=rpExample?rpDemoRows():rpRows(profile), last=rows.at(-1);
   rp("rpDemoBanner").hidden=!rpExample;rp("rpManage").hidden=rpExample;
   rp("rpContent").hidden=!last;rp("rpEmpty").hidden=!!last;
